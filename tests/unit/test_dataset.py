@@ -82,6 +82,26 @@ def test_zip_rejects_unsafe_paths(tmp_path, unsafe):
         dataset.archive_members(archive)
 
 
+@pytest.mark.parametrize("name", ["dir/con.log", "dir/COM¹.txt", "dir/lpt9", "NUL .log", "conout$",
+                                    "dir/file.", "dir/file ", "dir/file:stream"])
+def test_zip_rejects_windows_device_names_and_unsafe_suffixes(tmp_path, name):
+    path = tmp_path / "fixture.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(name, b"fixture")
+    with zipfile.ZipFile(path) as archive, pytest.raises(dataset.DatasetError, match="Unsafe ZIP"):
+        dataset.archive_members(archive)
+
+
+def test_zip_allows_device_name_prefixes_in_regular_filenames(tmp_path):
+    names = ["dir/console.log", "dir/LPT10.log", "dir/embedded.AUX", "dir/part number.txt"]
+    path = tmp_path / "fixture.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        for name in names:
+            archive.writestr(name, b"fixture")
+    with zipfile.ZipFile(path) as archive:
+        assert [p.as_posix() for p in dataset.archive_members(archive)] == names
+
+
 def test_zip_rejects_symlinks(tmp_path):
     path = tmp_path / "symlink.zip"
     link = zipfile.ZipInfo("log-link")
@@ -170,6 +190,24 @@ def test_rerun_reuses_archive_but_detects_modified_extracted_data(tmp_path, loca
     log.write_bytes(SYNTHETIC_LOG.replace(b"blk_1", b"blk_9"))
     with pytest.raises(dataset.DatasetError, match="differs from the verified ZIP"):
         dataset.acquire_dataset(root, inspect_only=True)
+
+
+def test_cached_source_sha_comparison_is_independent_of_crc(tmp_path, local_zip, monkeypatch):
+    root = tmp_path / "data"
+    manifest = dataset.acquire_dataset(root, local_zip)
+    log = manifest.parent / "example" / "logs" / "HDFS.log"
+    altered = log.read_bytes().replace(b"blk_1", b"blk_9")
+    log.write_bytes(altered)
+    with zipfile.ZipFile(local_zip) as archive:
+        original_crc = archive.getinfo("example/logs/HDFS.log").CRC
+    checksum = dataset.zlib.crc32
+    monkeypatch.setattr(dataset.zlib, "crc32", lambda block, previous: (
+        original_crc if block == altered else checksum(block, previous)
+    ))
+    original_manifest = manifest.read_bytes()
+    with pytest.raises(dataset.DatasetError, match="differs from the verified ZIP"):
+        dataset.acquire_dataset(root, inspect_only=True)
+    assert manifest.read_bytes() == original_manifest
 
 
 def test_network_retries_are_bounded(tmp_path, monkeypatch, capsys):

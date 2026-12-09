@@ -4,7 +4,7 @@
 
 Keshav Kohli ([GitHub](https://github.com/kohlikeshav890)) · VIT Vellore · B.Tech Information Technology, Semester 6
 
-The project provides CLIs to acquire and verify LogHub HDFS v1, audit raw logs with a deterministic streaming parser, and build a verified SQLite store of block sessions and labels. The target MVP date is 15 December 2026.
+The project provides CLIs to verify LogHub HDFS v1, build an audited SQLite block-session store, and publish chronological and stratified evaluation splits. The target MVP date is 15 December 2026.
 
 ## Local setup on Windows
 
@@ -22,6 +22,8 @@ git status --short --untracked-files=all
 ```
 
 The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
+
+Task 2.3A used a Python 3.12.14 virtual environment backed by the Codex-bundled interpreter. Before final delivery, establish a standalone Python installation, rebuild the environment from it, and rerun the verification commands.
 
 ## Acquire and verify HDFS v1
 
@@ -52,6 +54,17 @@ $store = Join-Path $data 'HDFS_v1\sessionization\sessions_v1_full.sqlite3'
 ```
 
 The first command builds an explicitly partial store, and the second builds the full store. Each writes a SQLite database and a JSON report under the external data root. Use `--inspect` for an existing pair or choose new paths with `--output` and `--report` to rebuild. See the [sessionization guide](docs/sessionization.md) for the schema, scope, and measured coverage.
+
+## Generate and verify dataset splits
+
+```powershell
+$data = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
+$splits = Join-Path $data 'HDFS_v1\splits'
+.\.venv\Scripts\python.exe -m logintel.features.split_cli --data-dir $data --protocol both --seed 42
+.\.venv\Scripts\python.exe -m logintel.features.split_cli --data-dir $data --inspect (Join-Path $splits 'chronological_v1') --inspect (Join-Path $splits 'stratified_v1')
+```
+
+The CLI verifies the previously built full session store and rehashes the current raw log and label CSV. It publishes a small manifest and an ordered membership CSV per protocol. Use `--inspect` on existing splits or `--output` with a fresh location to regenerate. See the [eligibility rules, reproduction instructions, and measured distributions](docs/splitting.md).
 
 ## Planned architecture
 

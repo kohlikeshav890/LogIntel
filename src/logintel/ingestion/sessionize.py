@@ -88,7 +88,7 @@ def resolve_inputs(root: Path) -> tuple[dict, VerifiedFile, VerifiedFile]:
         raise dataset.DatasetError(f"Invalid dataset manifest {path}: {error}") from error
 
 
-def _peak_memory() -> dict | None:
+def peak_process_memory() -> dict | None:
     if sys.platform != "win32":
         return None
     import ctypes
@@ -241,7 +241,7 @@ def build_database(
             "database_sha256": database_sha256, "database_size_bytes": staged.stat().st_size,
             "statistics": audit, "elapsed_seconds": elapsed,
             "records_per_second": coverage["scanned_lines"] / elapsed,
-            "process_memory": _peak_memory(),
+            "process_memory": peak_process_memory(),
             "limitations": [
                 "First and last line numbers are source bounds for interleaved events.",
                 "Observed duration is a source time span and cannot establish operational completion.",
@@ -256,30 +256,54 @@ def build_database(
     return diagnostics
 
 
-def inspect_database(root: Path, database: Path, report: Path) -> dict:
-    """Reopen read-only and check the artifact checksum, provenance and session invariants."""
-    source, _, _ = resolve_inputs(root)
+def source_identity(source: dict) -> dict:
+    """Return content identity keyed by logical input role, without machine-specific paths."""
+    return {
+        "dataset": {key: source["dataset"][key] for key in ("name", "version")},
+        "expected_physical_lines": source["expected_physical_lines"],
+        **{role: {key: source[role][key] for key in ("size_bytes", "sha256")} for role in ("raw_log", "labels")},
+    }
+
+
+@contextmanager
+def open_verified_database(
+    root: Path, database: Path, report: Path, *, verify_sources: bool = False,
+) -> Iterator[tuple[sqlite3.Connection, dict]]:
+    """Hold a verified read-only database snapshot, optionally hashing current source bytes."""
+    source, log, labels = resolve_inputs(root)
     diagnostics = json.loads(report.read_text(encoding="utf-8"))
     if diagnostics["schema_version"] != REPORT_VERSION:
         raise dataset.DatasetError("Unsupported sessionization report version")
     if (report.parent / diagnostics["database_relative_path"]).resolve() != database.resolve():
         raise dataset.DatasetError("The report points to a different session database")
-    if _file_sha256(database) != diagnostics["database_sha256"]:
-        raise dataset.DatasetError("Session database SHA-256 differs from the report")
     with session_store.connect_store(database, read_only=True) as connection:
+        connection.execute("BEGIN")
         build = session_store.read_metadata(connection)
+        if _file_sha256(database) != diagnostics["database_sha256"]:
+            raise dataset.DatasetError("Session database SHA-256 differs from the report")
+        if database.stat().st_size != diagnostics["database_size_bytes"]:
+            raise dataset.DatasetError("Session database size differs from the report")
         if build != diagnostics["build"]:
             raise dataset.DatasetError("Session database metadata differs from the report")
         if (build["database_schema_version"] != session_store.SCHEMA_VERSION
                 or build["parser_version"] != PARSER_VERSION or build["normalization_version"] != NORMALIZATION_VERSION
                 or build["status"] != ("verified_complete" if build["complete"] else "verified_partial")):
             raise dataset.DatasetError("Session database has incompatible provenance or build status")
-        for key in ("dataset", "expected_physical_lines", "raw_log", "labels"):
-            if source[key] != build["source"][key]:
-                raise dataset.DatasetError(f"Session database source differs from the current manifest: {key}")
+        if source_identity(source) != source_identity(build["source"]):
+            raise dataset.DatasetError("Session database source identity differs from the current manifest")
+        if verify_sources:
+            for file in (log, labels):
+                with file.open(hash_before_reading=True):
+                    pass
         if session_store.audit_store(connection, build["coverage"]) != diagnostics["statistics"]:
             raise dataset.DatasetError("Session database statistics differ from the report")
-    return diagnostics
+        yield connection, diagnostics
+
+
+def inspect_database(root: Path, database: Path, report: Path, *, verify_sources: bool = False) -> dict:
+    """Verify the store artifact and, when requested, current raw log and label bytes."""
+    with open_verified_database(root, database, report, verify_sources=verify_sources) as (_, diagnostics):
+        return diagnostics
 
 
 def _positive(value: str) -> int:
@@ -295,12 +319,15 @@ def main(argv: list[str] | None = None) -> int:
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--output", type=Path, help="New SQLite output path")
     destination.add_argument("--inspect", type=Path, metavar="DATABASE", help="Verify and summarize an existing store")
+    parser.add_argument("--verify-sources", action="store_true", help="With --inspect, hash current source files")
     parser.add_argument("--report", type=Path, help="Report path (defaults beside the database)")
     parser.add_argument("--max-lines", type=_positive, help="Process at most this many physical log lines")
     parser.add_argument("--batch-size", type=_positive, help=f"Physical lines per batch (default: {DEFAULT_BATCH_SIZE})")
     args = parser.parse_args(argv)
     if args.inspect is not None and (args.max_lines is not None or args.batch_size is not None):
         parser.error("--inspect cannot be combined with --max-lines or --batch-size")
+    if args.verify_sources and args.inspect is None:
+        parser.error("--verify-sources requires --inspect")
     try:
         root = dataset.data_root(args.data_dir)
         scope = f"first_{args.max_lines}" if args.max_lines is not None else "full"
@@ -309,7 +336,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         report_path = args.report or database_path.with_name(f"{database_path.stem}_report.json")
         if args.inspect is not None:
-            result = inspect_database(root, database_path, report_path)
+            result = inspect_database(root, database_path, report_path, verify_sources=args.verify_sources)
+            if args.verify_sources:
+                dataset.report("Verified current raw log and label SHA-256 digests")
             print(json.dumps(result, indent=2, allow_nan=False))
         else:
             result = build_database(root, database_path, report_path,

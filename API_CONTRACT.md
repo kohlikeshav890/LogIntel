@@ -20,6 +20,8 @@ Draft list responses contain `items` and a nullable `next_cursor`. Detail endpoi
 
 Example request for payload schema `1`. All shown fields are required except `evidence_id`. Timestamps are RFC 3339 with an explicit offset. The caller supplies ordered events for one block, including message text before normalization, and asserts session completeness. Every event must belong exclusively to the supplied `session_id`. Repeated or out-of-order events must follow the same validation rules as the raw upload pipeline.
 
+Before implementation, resolve the mixed-offset timestamp audit finding by canonicalizing these timestamp instants to UTC before ordering or aggregation. Raw HDFS timestamps retain their source wall time and unspecified timezone. The raw upload path must also retain multi-block evidence and account for the affected temporal bounds in eligibility checks.
+
 ```json
 {
   "schema_version": "1",

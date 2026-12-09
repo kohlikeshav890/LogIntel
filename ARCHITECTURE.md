@@ -1,11 +1,11 @@
 # Architecture
 
-LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset verification, raw HDFS parsing, deterministic message normalization, streaming diagnostics, and disk-backed block sessionization under `ingestion`. The table describes the module responsibilities.
+LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset verification, raw HDFS parsing, deterministic message normalization, streaming diagnostics, disk-backed block sessionization, and reproducible dataset splitting. The table describes the module responsibilities.
 
 | Module | Responsibility |
 | --- | --- |
 | `ingestion` | Parse HDFS headers, normalize variable values, group records by block, track coverage, and preserve source references. |
-| `features` | Fit template vocabulary, transform sessions into ordered numerical features, and version schemas. |
+| `features` | Verify session-store eligibility and generate splits. Future stages will fit template vocabulary, transform sessions into ordered numerical features, and version schemas. |
 | `ml` | Train and evaluate baselines, select thresholds, score sessions, and read versioned artifacts. |
 | `explainability` | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
 | `api` | Validate FastAPI requests, orchestrate analyses, and serialize models, results, and evidence. |
@@ -27,6 +27,8 @@ flowchart LR
 
 Persist a split manifest before fitting learned transforms. Validation and test transforms load the training-fitted state. Record session exclusions, split and feature provenance, timing conditions, and exact dependencies with the run.
 
+The implemented split gate verifies the full SQLite artifact and current raw inputs, then admits only the complete schema-1 benchmark with zero record exclusions and exact label coverage. The primary split assigns chronological membership from session bounds and excludes sessions that cross either cutoff. The secondary split uses seeded, per-class block assignment. Both record exact repeated-pattern diagnostics for interpretation and retain membership before any future fitting. See the [split contract and measured results](docs/splitting.md).
+
 ## Application inference
 
 ```mermaid
@@ -44,6 +46,8 @@ flowchart LR
 ```
 
 Raw uploads use the same parser and session assembler as training. Structured prediction requests validate caller-supplied block grouping and adapt event fields to that same record representation. Both paths apply the same normalization, eligibility rules, ordered feature schema, and fitted vocabulary. Retain source line numbers or caller-supplied evidence IDs to support drill-down.
+
+Before serving, canonicalize offset-bearing structured timestamps to UTC before comparing them or aggregating a session. Raw HDFS wall times retain their unknown timezone. For uploads, retain multi-block events as evidence and track the affected blocks' temporal bounds before judging eligibility, while keeping those events outside predictive counts.
 
 ## Shared HDFS parsing
 

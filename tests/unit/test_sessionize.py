@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from logintel.ingestion import dataset, session_store, sessionize
-from logintel.ingestion.parser import parse_line
+from logintel.ingestion.parser import ParsedLogRecord, parse_line
 from logintel.ingestion.sessions import SessionAggregate, SessionBatch
 
 LOG = (
@@ -124,6 +124,46 @@ def test_batch_size_does_not_change_session_tables_or_audit(inputs):
             "SELECT * FROM session_severity_counts ORDER BY block_id, level",
         ):
             assert a.execute(sql).fetchall() == b.execute(sql).fetchall()
+
+
+@pytest.mark.parametrize("batch_size", [1, 4, len(LOG.splitlines()) + 1])
+def test_sessionbatch_matches_persisted_aggregates(inputs, batch_size):
+    memory = SessionBatch()
+    for line, raw in enumerate(LOG.splitlines(), 1):
+        record = parse_line(raw, line)
+        if isinstance(record, ParsedLogRecord) and len(record.block_ids) == 1:
+            memory.add(record)
+    sessionize.build_database(*inputs, batch_size=batch_size)
+    with session_store.connect_store(inputs[1], read_only=True) as connection:
+        persisted = list(connection.execute("SELECT * FROM sessions ORDER BY block_id"))
+        assert {row["block_id"] for row in persisted} == set(memory.sessions)
+        for row in persisted:
+            block = memory.sessions[row["block_id"]]
+            assert tuple(row) == (block.block_id, block.first_timestamp.isoformat(), block.last_timestamp.isoformat(),
+                                  block.first_line, block.last_line, block.event_count)
+            assert dict(connection.execute("SELECT template_id, event_count FROM session_event_counts WHERE block_id = ?",
+                                           (block.block_id,))) == block.template_counts
+            assert dict(connection.execute("SELECT level, event_count FROM session_severity_counts WHERE block_id = ?",
+                                           (block.block_id,))) == block.severity_counts
+
+
+@pytest.mark.parametrize(("name", "old", "new"), [
+    ("HDFS.log", b"Finished", b"Modified"), ("anomaly_label.csv", b"blk_99", b"blk_98"),
+])
+def test_explicit_source_verification_rejects_same_size_mutations(inputs, name, old, new):
+    original = sessionize.build_database(*inputs)
+    source = inputs[0] / dataset.DATASET_FOLDER / name
+    source.write_bytes(source.read_bytes().replace(old, new))
+    assert sessionize.inspect_database(*inputs) == original
+    with pytest.raises(dataset.DatasetError, match="Source SHA-256 differs"):
+        sessionize.inspect_database(*inputs, verify_sources=True)
+
+
+def test_source_verification_accepts_byte_identical_relocated_storage(inputs, tmp_path):
+    result = sessionize.build_database(*inputs)
+    relocated = tmp_path / "relocated"
+    _write_source(relocated)
+    assert sessionize.inspect_database(relocated, *inputs[1:], verify_sources=True) == result
 
 
 def test_cli_partial_reopens_and_existing_outputs_are_preserved(inputs, capsys):

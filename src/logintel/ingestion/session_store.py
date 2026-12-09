@@ -16,6 +16,7 @@ from logintel.ingestion.templates import NORMALIZATION_VERSION, template_identif
 SCHEMA_VERSION = 1
 CACHE_KIB = 32 * 1024
 PERCENTILES = (25, 75, 90, 95, 99)
+DURATION_SECONDS_SQL = "CAST(strftime('%s', last_timestamp) AS INTEGER) - CAST(strftime('%s', first_timestamp) AS INTEGER)"
 
 _SCHEMA = """
 CREATE TABLE sessions (
@@ -176,7 +177,7 @@ def read_metadata(connection: sqlite3.Connection) -> dict:
     return {key: json.loads(value) for key, value in connection.execute("SELECT key, value FROM metadata")}
 
 
-def _histogram_summary(rows: Iterator[tuple[int, int]], count: int) -> dict:
+def histogram_summary(rows: Iterator[tuple[int, int]], count: int) -> dict:
     """Use exact nearest-rank percentiles and the mean of the two middle ranks for the median."""
     ranks = {f"p{p}": (count * p + 99) // 100 for p in PERCENTILES}
     ranks.update(median_low=(count + 1) // 2, median_high=count // 2 + 1)
@@ -267,12 +268,11 @@ def audit_store(connection: sqlite3.Connection, coverage: dict) -> dict:
     if failed := [name for name, passed in checks.items() if not passed]:
         raise dataset.DatasetError("Sessionization invariant violations: " + ", ".join(failed))
 
-    event_summary = _histogram_summary(connection.execute("""
+    event_summary = histogram_summary(connection.execute("""
         SELECT event_count, count(*) FROM sessions GROUP BY event_count ORDER BY event_count
     """), observed)
-    duration_summary = _histogram_summary(connection.execute("""
-        SELECT CAST(strftime('%s', last_timestamp) AS INTEGER)
-            - CAST(strftime('%s', first_timestamp) AS INTEGER) AS duration, count(*)
+    duration_summary = histogram_summary(connection.execute(f"""
+        SELECT {DURATION_SECONDS_SQL} AS duration, count(*)
         FROM sessions GROUP BY duration ORDER BY duration
     """), observed)
     return {

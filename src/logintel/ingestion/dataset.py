@@ -17,7 +17,7 @@ import unicodedata
 import zipfile
 import zlib
 from datetime import UTC, datetime
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -53,6 +53,9 @@ LABEL_HEADER = ["BlockId", "Label"]
 LABELS = {"Normal": 1, "Anomaly": 2}
 LOG_HEADER = re.compile(rb"\d{6} \d{6} \d+ [A-Z]+ [^:\s]+: ")
 BLOCK_ID = re.compile(r"blk_-?[0-9]+")
+WINDOWS_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}) | {
+    prefix + digit for prefix in ("COM", "LPT") for digit in "123456789¹²³"
+}
 
 
 class DatasetError(Exception):
@@ -196,7 +199,7 @@ def archive_members(archive: zipfile.ZipFile) -> dict[Path, zipfile.ZipInfo]:
             part in {"", ".", ".."}
             or part.endswith((".", " "))
             or re.search(r'[\\:<>"|?*\x00-\x1f]', part)
-            or PureWindowsPath(part).is_reserved()
+            or part.partition(".")[0].rstrip(" ").upper() in WINDOWS_DEVICES
             for part in parts
         ):
             raise DatasetError(f"Unsafe ZIP path: {name!r}")
@@ -251,7 +254,7 @@ def extract_members(archive: zipfile.ZipFile, members: dict[Path, zipfile.ZipInf
                 shutil.copyfileobj(source, destination, length=CHUNK_SIZE)
 
 
-def checked_file(path: Path, entry: zipfile.ZipInfo, *, capture: bool = False) -> dict:
+def checked_file(path: Path, entry: zipfile.ZipInfo, expected_sha256: str, *, capture: bool = False) -> dict:
     if not path.is_file() or path.stat().st_size != entry.file_size:
         raise DatasetError(f"Required file is missing or differs in size from the verified ZIP: {path}")
     checksum = hashlib.sha256()
@@ -269,11 +272,12 @@ def checked_file(path: Path, entry: zipfile.ZipInfo, *, capture: bool = False) -
             last = chunk[-1:]
             if captured is not None:
                 captured.extend(chunk)
-    if size != entry.file_size or crc != entry.CRC:
+    sha256 = checksum.hexdigest()
+    if size != entry.file_size or crc != entry.CRC or sha256 != expected_sha256:
         raise DatasetError(f"Required file differs from the verified ZIP: {path}")
     return {
         "size_bytes": size,
-        "sha256": checksum.hexdigest(),
+        "sha256": sha256,
         "lines": lines + int(bool(last) and last != b"\n"),
         "content": captured,
     }
@@ -318,12 +322,16 @@ def inspect_labels(stream) -> tuple[dict, list[str]]:
     return counts, header
 
 
-def inspect_dataset(directory: Path, found: dict[str, Path], members: dict[Path, zipfile.ZipInfo]):
+def inspect_dataset(directory: Path, found: dict[str, Path], archive: zipfile.ZipFile,
+                    members: dict[Path, zipfile.ZipInfo]):
     log_path, label_path = (contained_path(directory, found[name]) for name in REQUIRED)
     if members[found[REQUIRED[1]]].file_size > MAX_LABEL_BYTES:
         raise DatasetError("Label CSV exceeds inspection size limit")
-    log = checked_file(log_path, members[found[REQUIRED[0]]])
-    labels = checked_file(label_path, members[found[REQUIRED[1]]], capture=True)
+    log_entry, label_entry = (members[found[name]] for name in REQUIRED)
+    with archive.open(log_entry) as stream:
+        log = checked_file(log_path, log_entry, hashlib.file_digest(stream, "sha256").hexdigest())
+    with archive.open(label_entry) as stream:
+        labels = checked_file(label_path, label_entry, hashlib.file_digest(stream, "sha256").hexdigest(), capture=True)
     with io.TextIOWrapper(io.BytesIO(labels.pop("content")), encoding="utf-8-sig", newline="") as stream:
         label_counts, label_header = inspect_labels(stream)
 
@@ -380,10 +388,10 @@ def write_manifest(directory: Path, manifest: dict) -> None:
                 temporary.unlink()
 
 
-def verify_directory(directory, archive, digest, found, members, started) -> dict:
+def verify_directory(directory, archive, digest, zipped, found, members, started) -> dict:
     started_inspection = time.monotonic()
     report("Inspecting raw log and label CSV")
-    inspection = inspect_dataset(directory, found, members)
+    inspection = inspect_dataset(directory, found, zipped, members)
     elapsed = round(time.monotonic() - started_inspection, 3)
     manifest = {
         "schema_version": 1,
@@ -445,7 +453,7 @@ def acquire_dataset(root: Path, local_archive: Path | None = None, *, inspect_on
             if not target.is_dir():
                 raise DatasetError(f"Existing dataset destination is not a directory: {target}")
             report(f"Rechecking existing extracted files in {target}")
-            manifest = verify_directory(target, archive, digest, found, members, started)
+            manifest = verify_directory(target, archive, digest, zipped, found, members, started)
         else:
             check_disk_space(root, sum(entry.file_size for entry in members.values()))
             with tempfile.TemporaryDirectory(dir=root, prefix=".hdfs-stage-") as temporary:
@@ -453,7 +461,7 @@ def acquire_dataset(root: Path, local_archive: Path | None = None, *, inspect_on
                 stage.mkdir()
                 report(f"Extracting {len(members)} ZIP entries")
                 extract_members(zipped, members, stage)
-                manifest = verify_directory(stage, archive, digest, found, members, started)
+                manifest = verify_directory(stage, archive, digest, zipped, found, members, started)
                 # Atomically publish the complete staged directory.
                 if target.exists():
                     raise DatasetError(f"Dataset appeared during extraction. Rerun to verify {target}")

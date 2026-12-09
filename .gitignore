@@ -25,6 +25,16 @@ htmlcov/
 HDFS_v1.zip
 HDFS_v1/
 .hdfs-stage-*/
+.sessionize-*/
+.split-stage-*/
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+**/chronological_v1/membership.csv
+**/chronological_v1/split_manifest.json
+**/stratified_v1/membership.csv
+**/stratified_v1/split_manifest.json
 *.part
 
 # Frontend and temporary files
@@ -40,3 +50,6 @@ coverage/
 
 # Small, maintained fixtures, including representative log excerpts
 !/tests/fixtures/**/*.log
+!/tests/fixtures/**/*.sqlite3
+!/tests/fixtures/**/membership.csv
+!/tests/fixtures/**/split_manifest.json

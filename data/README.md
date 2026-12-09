@@ -24,7 +24,7 @@ From the repository root after the editable package setup in [README.md](../READ
 .\.venv\Scripts\python.exe -m logintel.ingestion.dataset --inspect
 ```
 
-`--archive` populates an empty cache from an official ZIP already on disk. A cached ZIP takes precedence once its MD5 has been verified. A corrupt ZIP or altered dataset produces a nonzero exit and preserves the existing files. Use a fresh external data root for a clean acquisition. `--inspect` requires the extracted directory and either the cached ZIP or a local ZIP supplied with `--archive`. It verifies the ZIP checksum, checks the required files against their ZIP size and CRC, recalculates SHA-256 and statistics, and refreshes the manifest without contacting Zenodo.
+`--archive` populates an empty cache from an official ZIP already on disk. A cached ZIP takes precedence once its MD5 has been verified. A corrupt ZIP or altered dataset produces a nonzero exit and preserves the existing files. Use a fresh external data root for a clean acquisition. `--inspect` requires the extracted directory and either the cached ZIP or a local ZIP supplied with `--archive`. It verifies the ZIP checksum, checks the required files against the member size, CRC and streamed SHA-256, recalculates statistics, and refreshes the manifest without contacting Zenodo.
 
 ### Manual official download
 
@@ -45,5 +45,6 @@ if ($LASTEXITCODE -eq 0) {
 - `HDFS_v1/dataset_manifest.json` contains relative file paths, hashes, sizes, counts, timing, sources, and verification status. Differences in measured counts or row quality produce an explicit issue and a nonzero exit. Missing or unreadable files fail verification before a new manifest is written.
 - `HDFS_v1/LOGHUB_DATASET_NOTICE.txt` records the dataset terms and attribution alongside the original archive entries.
 - `HDFS_v1/sessionization/` holds schema-versioned SQLite stores and their matching JSON reports. `sessions_v1_full.sqlite3` and `sessions_v1_first_100000.sqlite3` are separate build scopes. Keep custom `--output` and `--report` paths on the external local drive. Use `python -m logintel.ingestion.sessionize --inspect <database>` to verify an existing pair. See the [sessionization guide](../docs/sessionization.md).
+- `HDFS_v1/splits/` holds a membership CSV and JSON manifest for each protocol. The split CLI verifies the full session store and current input hashes before staging new output. See the [splitting guide](../docs/splitting.md).
 
 Use LogHub HDFS v1 under the publisher's academic and research-use terms. Retain its notice with copies and attribute it to LOGPAI. See the [dataset card](../docs/dataset_card.md), [official terms and archive](https://zenodo.org/records/8196385), [LogHub repository](https://github.com/logpai/loghub), and [LogHub paper](https://arxiv.org/abs/2008.06448).

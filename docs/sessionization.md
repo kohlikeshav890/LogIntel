@@ -37,7 +37,7 @@ $sessionDir = Join-Path $data 'HDFS_v1\sessionization'
 .\.venv\Scripts\python.exe -m logintel.ingestion.sessionize --data-dir $data --inspect (Join-Path $sessionDir 'sessions_v1_full.sqlite3')
 ```
 
-A sample uses a separate default name. Rebuilds require fresh output paths. `--inspect` reopens the database read-only, compares its SHA-256 and metadata with its report and the current manifest references, and recalculates the database checks and statistics. Provide `--report` if the report has a custom path. `verified_partial` means the source prefix was audited and may contain incomplete histories. `verified_complete` refers to the full source scope, which may still omit activity outside the capture window.
+A sample uses a separate default name. Rebuilds require fresh output paths. `--inspect` reopens the database read-only, compares its SHA-256 and metadata with its report and the current manifest identities, and recalculates the database checks and statistics. Add `--verify-sources` to stream and verify the current raw log and label SHA-256 digests as a separate check. Byte-identical relocations can use a compatible manifest at the new data root. Provide `--report` if the report has a custom path. `verified_partial` means the source prefix was audited and may contain incomplete histories. `verified_complete` refers to the full source scope, which may still omit activity outside the capture window. The [split eligibility gate](splitting.md) requires current-source verification.
 
 ## Reconciliation and statistics
 
