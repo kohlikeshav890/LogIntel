@@ -46,3 +46,19 @@ Implemented and exercised the standard-library dataset CLI. It uses the explicit
 Verification is complete for the pinned HDFS v1 archive. An altered cached file produces a verification error and requires a clean data root or a user-managed repair.
 
 **Next task · HDFS raw log parsing and normalization.**
+
+## 9 December 2026 · Task 2.1 complete · HDFS raw log parsing and normalization
+
+Added a strict UTF-8 header parser, slotted success and failure records, ordered distinct block extraction, and versioned deterministic normalization. The same one-record parser backs the bounded file iterator. The diagnostics CLI reconciles physical-line and block-ID counts, keeps bounded previews and template cardinality, and checks complete scans against the Task 1.2 manifest.
+
+### Verification
+
+- Inspected 70 records across seven bounded regions of the verified raw log before implementation. Used the existing local dataset and Python 3.12.14 virtual environment. The audit read the raw log and manifest without opening the label CSV.
+- The initial `--max-lines 100000` audit revealed a normalization error for addresses attached to `:Transmitted`. Corrected endpoint handling and added a regression case. The corrected run scanned 100,000 physical lines in 3.248 seconds at 30,789 lines per second. It parsed all 100,000 lines, each with one distinct block ID, and found 20 distinct template IDs. The report records `complete: false` and is stored externally as `HDFS_v1/parser_diagnostics_first_100000_final.json`.
+- Ran `.\.venv\Scripts\python.exe -m logintel.ingestion.diagnostics --data-dir <verified-external-root>` for the full scan. Exit code was `0`. It parsed all 11,175,629 physical lines in 313.757 seconds at 35,619 lines per second. Every line had one distinct block ID. Failure, no-block, multiple-block, unexpected-severity, and out-of-order timestamp counts were each zero. The audit found 140 distinct template IDs across nine components. `HDFS_v1/parser_diagnostics_full.json` records `complete: true` and confirms the manifest SHA-256 and physical-line count.
+- Independently loaded both reports and reconciled total, parsed, and failed lines, block-ID categories, severity, and component counts. The full scan covered all 1,577,982,906 bytes and matched the verified log SHA-256. Peak memory was unmeasured.
+- Ran `.\.venv\Scripts\python.exe -m pytest` on the full suite. All 68 tests passed, including the 23 existing tests. `.\.venv\Scripts\python.exe -m ruff check .` passed, and `.\.venv\Scripts\python.exe -m pip check` found no broken requirements. Independent Python processes with `PYTHONHASHSEED` values `11` and `211` produced the same template ID.
+- The sandbox redirected `%LOCALAPPDATA%` and denied writes to the existing external data directory. Used an explicit `--data-dir` to resolve the established manifest and scoped execution permission to publish reports externally.
+- Ran `git status --short --untracked-files=all`, `git ls-files --cached`, `git diff --check`, and `git check-ignore -v`. Only Task 2.1 source, documentation, and tests appear as repository changes. The dataset, diagnostics, and local environment are outside Git. Ignore rules cover equivalent generated paths under the checkout.
+
+**Next task · Task 2.2 — Memory-efficient block sessionization and intermediate storage.**

@@ -1,6 +1,6 @@
 # Architecture
 
-LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package includes the dataset acquisition and verification CLI under `ingestion`. The table describes the planned module responsibilities.
+LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset acquisition and verification, raw HDFS parsing, deterministic message normalization, and streaming diagnostics under `ingestion`. The table describes the module responsibilities.
 
 | Module | Responsibility |
 | --- | --- |
@@ -43,6 +43,10 @@ flowchart LR
 ```
 
 Raw uploads use the same parser and session assembler as training. Structured prediction requests validate caller-supplied block grouping and adapt event fields to that same record representation. Both paths apply the same normalization, eligibility rules, ordered feature schema, and fitted vocabulary. Retain source line numbers or caller-supplied evidence IDs to support drill-down.
+
+## Shared HDFS parsing
+
+`logintel.ingestion.parser` exposes one-record parsing for future raw upload handling and a bounded iterator for offline files. Each outcome carries the original line number. Successful records retain the raw text, message, and ordered distinct block IDs. Failed records carry an explicit category and a bounded preview. `logintel.ingestion.templates` assigns versioned deterministic template IDs without a fit step. The diagnostics CLI checks physical-line coverage against the source manifest and reports all three block-ID categories. The eventual session assembler can apply its own eligibility policy while preserving this source evidence. See the [parsing guide](docs/parsing.md).
 
 ## Artifact compatibility and serving
 

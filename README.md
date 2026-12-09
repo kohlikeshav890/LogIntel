@@ -4,7 +4,7 @@
 
 Keshav Kohli ([GitHub](https://github.com/kohlikeshav890)) · VIT Vellore · B.Tech Information Technology, Semester 6
 
-The project currently provides an installable Python package and a CLI for acquiring and verifying LogHub HDFS v1. HDFS parsing and normalization, trained models, API serving, and the web application are planned. The target MVP date is 15 December 2026.
+The project currently provides an installable Python package, a CLI for acquiring and verifying LogHub HDFS v1, and a streaming parser with deterministic templates and coverage diagnostics. The target MVP date is 15 December 2026.
 
 ## Local setup on Windows
 
@@ -31,6 +31,15 @@ The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff
 ```
 
 On Windows the data root defaults to `%LOCALAPPDATA%\LogIntel\data`, outside the OneDrive workspace. The CLI verifies the pinned archive checksum, discovers the raw log and label CSV by filename, checks the extracted files, and writes a JSON manifest. See the [storage and CLI guide](data/README.md) for custom locations, offline use, and the manual download fallback.
+
+## Audit raw HDFS parsing
+
+```powershell
+.\.venv\Scripts\python.exe -m logintel.ingestion.diagnostics --max-lines 100000
+.\.venv\Scripts\python.exe -m logintel.ingestion.diagnostics
+```
+
+The CLI resolves `HDFS.log` from the verified manifest and stores a JSON report in the external `HDFS_v1` directory. Use `--data-dir` to override the configured data root or `--log-file` to scan a standalone file. To repeat an audit, use `--output` with a fresh report path. See the [parsing guide](docs/parsing.md) for reusable Python entry points, normalization rules, and measured coverage.
 
 ## Planned architecture
 
