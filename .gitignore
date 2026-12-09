@@ -27,6 +27,14 @@ HDFS_v1/
 .hdfs-stage-*/
 .sessionize-*/
 .split-stage-*/
+.feature-stage-*/
+**/feature_set_[abc]/X_*.npz
+**/feature_set_[abc]/feature_schema.json
+**/feature_set_[abc]/feature_manifest.json
+**/shared/y_*.npy
+**/shared/rows_*.txt
+**/shared/pattern_seen_*.npy
+feature_report.json
 *.sqlite3
 *.sqlite3-journal
 *.sqlite3-wal

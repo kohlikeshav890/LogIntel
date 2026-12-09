@@ -94,3 +94,19 @@ Separated database verification from current-source verification. Split eligibil
 The offline benchmark freezes `hdfs-regex-v1`. Future serving must canonicalize offset-bearing structured timestamps before session aggregation and preserve the unknown timezone semantics of raw HDFS logs. Future upload eligibility must account for temporal bounds affected by multi-block events and retain their evidence. Establish a standalone Python installation before final delivery. Feature Set C is a desirable future ablation of enhanced features with duration removed.
 
 **Next task · Task 2.3B — Shared feature engineering and training-only vocabulary fitting.**
+
+## 9 December 2026 · Task 2.3B complete · Shared sparse feature engineering
+
+Added a shared aggregate-to-CSR transformer, frozen versioned feature schemas, and a feature CLI. It verifies existing source and split artifacts once per run and fits a separate training-only vocabulary per protocol. Each protocol stores Sets A, B, and C, with shared targets, row identities, and exact pre-vocabulary pattern flags. Model training begins in the next task.
+
+### Verification
+
+- Installed the optional `features` extra with the existing Python 3.12.14 virtual environment using `pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: -e '.[features]'` and scoped network permission. NumPy 2.2.6 and SciPy 1.15.3 imported successfully. The base ingestion and splitting install remains standard-library only.
+- Ran `.\.venv\Scripts\python.exe -m pytest`. All 133 tests passed, including the original 115. The synthetic raw-log smoke test compared SQLite and independently aggregated in-memory features for all three configurations under both protocols. It also checked sparse operation, output protection, and corrupted artifacts. `.\.venv\Scripts\python.exe -m ruff check .` and `.\.venv\Scripts\python.exe -m pip check` passed.
+- Ran `.\.venv\Scripts\python.exe -m logintel.features.feature_cli --data-dir <verified-external-root> --protocol both --configuration all`. It published six bundles with 18 matrices under the external `HDFS_v1/features` directory. Chronological training selected 84 template IDs and stratified training selected 104. Chronological A/B/C dimensions are 85/91/90 and stratified dimensions are 105/111/110. Each partition matched the approved membership and class counts.
+- The chronological validation partition contained 7 unknown events across 3 sessions and the chronological test partition had zero. Stratified validation had 26 unknown events across 10 sessions and test had 22 across 10 sessions. Both training unknown buckets were zero. The [feature guide](docs/feature_engineering.md) records every matrix shape and sparsity, semantic artifact IDs, and constant-column diagnostics.
+- Generation took 165.696 seconds through staged numerical readback and configuration manifests. The complete feature output totals 42,086,605 bytes and peaked at 252,542,976 bytes of process working set. These are observed Windows measurements using `GetProcessMemoryInfo` for memory.
+- A separate `feature_cli --protocol both --inspect` completed in 136.309 seconds. It reproduced all artifact IDs and verified all matrix values by canonical content hash. An independent CSV-to-SQLite and sparse matrix check confirmed row and target alignment, every row's count conservation, exact A/B/C projections, and pattern flags. The pinned session database and both original membership CSV hashes remain unchanged.
+- `git status`, `git diff --check`, and `git check-ignore` confirmed that the generated feature artifacts and staging paths are excluded and that only Task 2.3B source, tests, dependency configuration, and documentation appear as changes.
+
+**Next task · Task 3.1 — Baseline and machine learning training infrastructure.**

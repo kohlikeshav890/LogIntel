@@ -4,24 +4,24 @@
 
 Keshav Kohli ([GitHub](https://github.com/kohlikeshav890)) · VIT Vellore · B.Tech Information Technology, Semester 6
 
-The project provides CLIs to verify LogHub HDFS v1, build an audited SQLite block-session store, and publish chronological and stratified evaluation splits. The target MVP date is 15 December 2026.
+The project provides CLIs to verify LogHub HDFS v1, build an audited SQLite block-session store, publish evaluation splits, and generate sparse features from training-fitted vocabularies. The target MVP date is 15 December 2026.
 
 ## Local setup on Windows
 
-Use Python 3.11 where available. The package requires Python 3.11 or newer and has no runtime dependencies outside the standard library. From the repository root in PowerShell, substitute the path to your Python executable if you use a standalone interpreter.
+Use Python 3.11 where available. The package requires Python 3.11 or newer. Ingestion and splitting use the standard library. The optional `features` extra supplies NumPy and SciPy for sparse feature generation and its tests. From the repository root in PowerShell, substitute the path to your Python executable if you use a standalone interpreter.
 
 ```powershell
 git --version
 py --list-paths
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e '.[dev]'
+.\.venv\Scripts\python.exe -m pip install -e '.[dev,features]'
 .\.venv\Scripts\python.exe -c "import logintel; print(logintel.__version__)"
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m ruff check .
 git status --short --untracked-files=all
 ```
 
-The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
+The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. The `features` extra pins NumPy 2.2.6 and SciPy 1.15.3. Use `pip install -e .` for a lightweight ingestion and splitting installation. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
 
 Task 2.3A used a Python 3.12.14 virtual environment backed by the Codex-bundled interpreter. Before final delivery, establish a standalone Python installation, rebuild the environment from it, and rerun the verification commands.
 
@@ -66,9 +66,19 @@ $splits = Join-Path $data 'HDFS_v1\splits'
 
 The CLI verifies the previously built full session store and rehashes the current raw log and label CSV. It publishes a small manifest and an ordered membership CSV per protocol. Use `--inspect` on existing splits or `--output` with a fresh location to regenerate. See the [eligibility rules, reproduction instructions, and measured distributions](docs/splitting.md).
 
+## Generate and verify sparse features
+
+```powershell
+$data = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
+.\.venv\Scripts\python.exe -m logintel.features.feature_cli --data-dir $data --protocol both --configuration all
+.\.venv\Scripts\python.exe -m logintel.features.feature_cli --data-dir $data --protocol both --inspect
+```
+
+The builder reuses the verified session database and approved memberships. It fits a vocabulary from training blocks for each protocol and publishes CSR matrices, schemas, shared targets, row IDs, and separate exact-pattern flags. Use `--output` with a fresh destination to build again. See the [feature engineering contract and measurements](docs/feature_engineering.md).
+
 ## Planned architecture
 
-The Python modular monolith will share HDFS parsing, sessionization, and feature extraction between offline training and online inference. FastAPI will expose a versioned REST API for the decoupled React frontend and future Sentinel integration. Planned Python dependencies are NumPy, Pandas, scikit-learn, XGBoost, SHAP, FastAPI, Pydantic, and Uvicorn. The frontend will use React, TypeScript, Vite, Tailwind CSS, and Recharts.
+The Python modular monolith provides shared HDFS parsing, sessionization, and feature extraction for offline training and future inference. FastAPI will expose a versioned REST API for the decoupled React frontend and future Sentinel integration. Planned modelling and serving dependencies include scikit-learn, XGBoost, SHAP, FastAPI, Pydantic, and Uvicorn. The frontend will use React, TypeScript, Vite, Tailwind CSS, and Recharts.
 
 See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [draft API contract](API_CONTRACT.md), [9–15 December roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
 

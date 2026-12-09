@@ -12,6 +12,7 @@ authors = [{ name = "Keshav Kohli" }]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.9"]
+features = ["numpy==2.2.6", "scipy==1.15.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -109,38 +109,46 @@ def build_splits(
     return manifests
 
 
+def read_split(directory: Path) -> dict:
+    """Read the split and authenticate the existing membership CSV against its manifest."""
+    manifest = json.loads((directory / MANIFEST_FILE).read_text(encoding="utf-8"))
+    protocol = manifest["protocol"]
+    if (manifest["schema_version"] != SPLIT_SCHEMA_VERSION or protocol not in splitting.PROTOCOLS
+            or manifest["algorithm_version"] != splitting.PROTOCOL_VERSIONS[protocol]):
+        raise dataset.DatasetError(f"Unsupported split schema or algorithm in {directory}")
+    with (directory / MEMBERSHIP_FILE).open("rb") as membership:
+        digest = hashlib.file_digest(membership, "sha256").hexdigest()
+    if digest != manifest["membership_sha256"]:
+        raise dataset.DatasetError(f"Membership SHA-256 differs from its manifest: {directory}")
+    return manifest
+
+
+def verify_split(connection: sqlite3.Connection, directory: Path, manifest: dict, report: dict) -> None:
+    """Verify provenance and regenerate the approved assignment in a verified workspace."""
+    if manifest["source_identity"] != _source(report):
+        raise dataset.DatasetError(f"Split source identity differs from the eligible database: {directory}")
+    protocol = manifest["protocol"]
+    seed = manifest["parameters"].get("seed", splitting.DEFAULT_SEED)
+    if type(seed) is not int:
+        raise dataset.DatasetError(f"Invalid stratification seed in {directory}")
+    parameters, statistics = _assign(connection, protocol, seed, report)
+    digest = splitting.membership_digest(connection)
+    config = _configuration(protocol, report, parameters, digest)
+    if (any(manifest[key] != value for key, value in config.items())
+            or manifest["split_id"] != split_id(config) or manifest["statistics"] != statistics):
+        raise dataset.DatasetError(f"Regenerated membership or diagnostics differ from the manifest: {directory}")
+
+
 def inspect_splits(root: Path, database: Path, database_report: Path, directories: list[Path]) -> list[dict]:
     """Rehash stored CSV files and independently regenerate membership bytes and diagnostics."""
-    artifacts = []
-    for directory in directories:
-        manifest = json.loads((directory / MANIFEST_FILE).read_text(encoding="utf-8"))
-        protocol = manifest["protocol"]
-        if (manifest["schema_version"] != SPLIT_SCHEMA_VERSION or protocol not in splitting.PROTOCOLS
-                or manifest["algorithm_version"] != splitting.PROTOCOL_VERSIONS[protocol]):
-            raise dataset.DatasetError(f"Unsupported split schema or algorithm in {directory}")
-        with (directory / MEMBERSHIP_FILE).open("rb") as membership:
-            digest = hashlib.file_digest(membership, "sha256").hexdigest()
-        if digest != manifest["membership_sha256"]:
-            raise dataset.DatasetError(f"Membership SHA-256 differs from its manifest: {directory}")
-        artifacts.append((directory, manifest))
+    artifacts = [(directory, read_split(directory)) for directory in directories]
 
     with (open_eligible_store(root, database, database_report) as (_, report),
           tempfile.TemporaryDirectory(prefix=".split-stage-") as temporary,
           splitting.workspace(Path(temporary) / "verify.sqlite3", database) as connection):
         splitting.index_patterns(connection)
         for directory, manifest in artifacts:
-            if manifest["source_identity"] != _source(report):
-                raise dataset.DatasetError(f"Split source identity differs from the eligible database: {directory}")
-            protocol = manifest["protocol"]
-            seed = manifest["parameters"].get("seed", splitting.DEFAULT_SEED)
-            if type(seed) is not int:
-                raise dataset.DatasetError(f"Invalid stratification seed in {directory}")
-            parameters, statistics = _assign(connection, protocol, seed, report)
-            digest = splitting.membership_digest(connection)
-            config = _configuration(protocol, report, parameters, digest)
-            if (any(manifest[key] != value for key, value in config.items())
-                    or manifest["split_id"] != split_id(config) or manifest["statistics"] != statistics):
-                raise dataset.DatasetError(f"Regenerated membership or diagnostics differ from the manifest: {directory}")
+            verify_split(connection, directory, manifest, report)
             dataset.report(f"Verified membership SHA-256 and regenerated split identity for {directory}")
     return [manifest for _, manifest in artifacts]
 

@@ -91,7 +91,7 @@ Training contained 495 unique patterns in the chronological protocol and 496 in 
 
 The pattern audit interns exact canonical bytes representing sorted `(template_id, event_count)` pairs in SQLite. It reports validation and test sessions with patterns seen in training, along with separate unique-pattern counts. Repetition shows how much the fixed representations recur across distinct blocks. It can make results on this historical workload optimistic when transferred to other logs. Keep both protocols separate, and leave membership fixed when interpreting these diagnostics. Global patterns and class counts serve audit reporting. The later vocabulary and transforms must fit on the training partition alone.
 
-Feature Set C is a desirable future ablation. Compare enhanced behavioural features with observed duration removed using the same fixed memberships and training-only fitting. This can measure sensitivity to the duration shift across chronological partitions.
+Feature Set C implements the predeclared duration ablation. Future model experiments can compare it with enhanced Set B on the same fixed memberships. This can measure sensitivity to the duration shift across chronological partitions. See the [feature definitions](feature_engineering.md).
 
 Future serving must canonicalize offset-bearing API timestamps before ordering or aggregating them, while preserving the unknown timezone of raw HDFS timestamps. Future upload handling must retain multi-block evidence and account for how it affects session temporal bounds. Both items are deferred from the offline benchmark.
 

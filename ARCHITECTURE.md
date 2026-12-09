@@ -1,11 +1,11 @@
 # Architecture
 
-LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset verification, raw HDFS parsing, deterministic message normalization, streaming diagnostics, disk-backed block sessionization, and reproducible dataset splitting. The table describes the module responsibilities.
+LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset verification, HDFS parsing, disk-backed sessionization, reproducible dataset splitting, and shared sparse feature extraction. The table describes the module responsibilities.
 
 | Module | Responsibility |
 | --- | --- |
 | `ingestion` | Parse HDFS headers, normalize variable values, group records by block, track coverage, and preserve source references. |
-| `features` | Verify session-store eligibility and generate splits. Future stages will fit template vocabulary, transform sessions into ordered numerical features, and version schemas. |
+| `features` | Verify session eligibility and split assignments, fit training-only vocabularies, and build versioned sparse features shared with in-memory inference. |
 | `ml` | Train and evaluate baselines, select thresholds, score sessions, and read versioned artifacts. |
 | `explainability` | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
 | `api` | Validate FastAPI requests, orchestrate analyses, and serialize models, results, and evidence. |
@@ -17,7 +17,7 @@ flowchart LR
     A[Verified HDFS log and labels] --> B[Shared parsing and sessionization]
     B --> I0[Versioned SQLite sessions and labels]
     I0 --> C[Create split manifests]
-    C --> D[Fit shared feature transforms on training sessions]
+    C --> D[Fit training vocabulary and store sparse feature bundles]
     D --> E[Train candidates]
     E --> F[Select model and threshold on validation]
     F --> G[Evaluate frozen choices on test]
@@ -28,6 +28,8 @@ flowchart LR
 Persist a split manifest before fitting learned transforms. Validation and test transforms load the training-fitted state. Record session exclusions, split and feature provenance, timing conditions, and exact dependencies with the run.
 
 The implemented split gate verifies the full SQLite artifact and current raw inputs, then admits only the complete schema-1 benchmark with zero record exclusions and exact label coverage. The primary split assigns chronological membership from session bounds and excludes sessions that cross either cutoff. The secondary split uses seeded, per-class block assignment. Both record exact repeated-pattern diagnostics for interpretation and retain membership before any future fitting. See the [split contract and measured results](docs/splitting.md).
+
+The feature builder verifies that same split membership, fits template IDs on its training rows, and streams the retained aggregates through one shared transformation. It stages schemas, CSR matrices, and separately aligned metadata. A future scorer can load the frozen schema and transform a `SessionAggregate` in memory. Later scaling, weighting, and resampling must stay within training. See the [feature engineering contract](docs/feature_engineering.md).
 
 ## Application inference
 
