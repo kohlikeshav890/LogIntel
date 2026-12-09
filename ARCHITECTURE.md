@@ -1,6 +1,6 @@
 # Architecture
 
-LogIntel will run as a Python modular monolith with a separately built React client. Task 1.1 installs the `src/logintel` package. The following modules are planned.
+LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package includes the dataset acquisition and verification CLI under `ingestion`. The table describes the planned module responsibilities.
 
 | Module | Responsibility |
 | --- | --- |

@@ -26,4 +26,23 @@ The foundation uses the standard library at runtime. The development extra conta
 
 Verification passed on Python 3.12.14. Python 3.11 is unavailable locally and remains untested. The API contract, training and inference pipelines, and React investigation workflow remain planned. Local dataset integrity, session coverage, and experiment metrics remain unmeasured.
 
-**Next task · Task 1.2 — Dataset acquisition and integrity verification.** Obtain the official LogHub HDFS v1 archive, compare its MD5 to the published digest, and record the verified file inventory and provenance before parsing.
+## 9 December 2026 · Task 1.2 complete
+
+Implemented and exercised the standard-library dataset CLI. It uses the explicit data directory, then `LOGINTEL_DATA_DIR`, then the platform default. It verifies the official archive MD5 before publication, validates ZIP paths and size limits before staged extraction, and streams verification of the required files. Existing files are checked against the trusted archive before updating the versioned manifest.
+
+### Acquisition and verification
+
+- Ran `.\.venv\Scripts\python.exe -m logintel.ingestion.dataset --data-dir (Join-Path $env:LOCALAPPDATA 'LogIntel\data')` with scoped network and local-storage permission. Downloaded and verified the official 186,645,559-byte ZIP. Actual and published MD5 matched at `76a24b4d9a6164d543fb275f89773260`. The first run took 346.516 seconds including 6.719 seconds for inspection.
+- Listed the verified ZIP with `python -m zipfile -l`. Found eight entries, including the publisher's README, `HDFS.log` (1,577,982,906 bytes), and `preprocessed/anomaly_label.csv` (18,637,554 bytes). Retained the archive contents and added the LogHub dataset notice.
+- Observed 11,175,629 log lines, 575,061 distinct labelled blocks, 558,223 normal labels, and 16,838 anomalous labels (2.928037%). All four counts matched the published reference values. Invalid labels, invalid block IDs, malformed rows, duplicate rows, duplicate block IDs, and conflicting duplicate IDs were each zero. The CSV header was `BlockId,Label`. All five sampled records matched the expected header shape.
+- Reran the same CLI with `--inspect`. It reused the verified ZIP and extracted files without network access, passed in 6.797 seconds including 6.266 seconds for inspection, and refreshed `%LOCALAPPDATA%\LogIntel\data\HDFS_v1\dataset_manifest.json`. The manifest includes provenance, both SHA-256 hashes, relative paths, counts, sampled format, timestamps, timings, and attribution.
+
+### Environment and repository checks
+
+- Reused the Python 3.12.14 virtual environment. Its `pyvenv.cfg` points to the Codex-bundled interpreter in `%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe`. The environment depends on that path and should be recreated after moving to another machine or losing the base interpreter.
+- Ran `python -m pytest` with the project virtual environment. All 23 tests passed. `python -m ruff check .` passed and `python -m pip check` found no broken requirements. The tests use synthetic ZIPs and mocked network responses.
+- Checked Git status, tracked paths, and ignore rules. The dataset, partial files, local environment, and generated artifacts are absent from tracked files.
+
+Verification is complete for the pinned HDFS v1 archive. An altered cached file produces a verification error and requires a clean data root or a user-managed repair.
+
+**Next task · HDFS raw log parsing and normalization.**

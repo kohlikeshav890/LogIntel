@@ -1,9 +1,48 @@
 # Local data
 
-Use `data/raw/` for the original archive and extracted logs and labels, `data/interim/` for parsed or partitioned records, and `data/processed/` for model inputs and split manifests. These directories are local. Put small, explicitly maintained test fixtures in `tests/fixtures/`.
+Keep LogHub files and generated datasets on a local drive outside the OneDrive-synchronized repository. This directory documents local storage. Use `tests/fixtures/` for small, maintained synthetic fixtures.
 
-Task 1.2 will verify the publisher's archive MD5 before extraction and inventory the files and labels. This is the official [LogHub HDFS v1 archive](https://zenodo.org/records/8196385/files/HDFS_v1.zip?download=1). The [Zenodo record](https://zenodo.org/records/8196385) lists MD5 `76a24b4d9a6164d543fb275f89773260`.
+## Data root
 
-Published counts are 11,175,629 raw log entries, 575,061 labelled block sessions, 558,223 normal sessions, and 16,838 anomalous sessions. Raw logs are approximately 1.47 GiB. Local integrity and counts remain to be verified.
+The CLI uses `--data-dir` first, then `LOGINTEL_DATA_DIR` from the process environment. The defaults are `%LOCALAPPDATA%\LogIntel\data` on Windows, `~/Library/Application Support/LogIntel/data` on macOS, and `$XDG_DATA_HOME/logintel/data` or `~/.local/share/logintel/data` on Linux. Paths support `~`. Set variables in the shell. The CLI reads the process environment without loading `.env` files.
 
-Use the data under LogHub's academic and research-use terms. Cite the [LogHub paper](https://arxiv.org/abs/2008.06448) where applicable and credit the [LogHub repository](https://github.com/logpai/loghub).
+```powershell
+$env:LOGINTEL_DATA_DIR = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
+.\.venv\Scripts\python.exe -m logintel.ingestion.dataset
+```
+
+Allow enough free space for the approximately 186.6 MB archive, all expanded entries, and filesystem overhead. The CLI checks free space before transferring, copying, and extracting. Future intermediate and processed outputs can use sibling directories under the external root.
+
+## CLI commands
+
+From the repository root after the editable package setup in [README.md](../README.md).
+
+```powershell
+.\.venv\Scripts\python.exe -m logintel.ingestion.dataset --help
+.\.venv\Scripts\python.exe -m logintel.ingestion.dataset --data-dir 'D:\LocalData\LogIntel'
+.\.venv\Scripts\python.exe -m logintel.ingestion.dataset --archive 'D:\Downloads\HDFS_v1.zip'
+.\.venv\Scripts\python.exe -m logintel.ingestion.dataset --inspect
+```
+
+`--archive` populates an empty cache from an official ZIP already on disk. A cached ZIP takes precedence once its MD5 has been verified. A corrupt ZIP or altered dataset produces a nonzero exit and preserves the existing files. Use a fresh external data root for a clean acquisition. `--inspect` requires the extracted directory and either the cached ZIP or a local ZIP supplied with `--archive`. It verifies the ZIP checksum, checks the required files against their ZIP size and CRC, recalculates SHA-256 and statistics, and refreshes the manifest without contacting Zenodo.
+
+### Manual official download
+
+Use this fallback if the CLI cannot reach Zenodo. The downloaded ZIP still goes through the same checksum check.
+
+```powershell
+$archivePath = Join-Path $env:TEMP 'HDFS_v1.zip'
+curl.exe --fail --location --proto '=https' --max-time 1800 --retry 3 --output $archivePath 'https://zenodo.org/records/8196385/files/HDFS_v1.zip?download=1'
+if ($LASTEXITCODE -eq 0) {
+    .\.venv\Scripts\python.exe -m logintel.ingestion.dataset --archive $archivePath
+}
+```
+
+## Local outputs
+
+- `HDFS_v1.zip` is the cached archive. The published MD5 is `76a24b4d9a6164d543fb275f89773260`. The checksum matches the expected artifact and checks for corruption.
+- `HDFS_v1/` holds the extracted archive tree. The CLI discovers `HDFS.log` and `anomaly_label.csv` from the ZIP and rejects ambiguous matches.
+- `HDFS_v1/dataset_manifest.json` contains relative file paths, hashes, sizes, counts, timing, sources, and verification status. Differences in measured counts or row quality produce an explicit issue and a nonzero exit. Missing or unreadable files fail verification before a new manifest is written.
+- `HDFS_v1/LOGHUB_DATASET_NOTICE.txt` records the dataset terms and attribution alongside the original archive entries.
+
+Use LogHub HDFS v1 under the publisher's academic and research-use terms. Retain its notice with copies and attribute it to LOGPAI. See the [dataset card](../docs/dataset_card.md), [official terms and archive](https://zenodo.org/records/8196385), [LogHub repository](https://github.com/logpai/loghub), and [LogHub paper](https://arxiv.org/abs/2008.06448).

@@ -4,11 +4,11 @@
 
 Keshav Kohli ([GitHub](https://github.com/kohlikeshav890)) · VIT Vellore · B.Tech Information Technology, Semester 6
 
-Task 1.1 provides an installable Python package, a package identity smoke test, and the project design. HDFS ingestion, trained models, API serving, and the web application are planned. The target MVP date is 15 December 2026.
+The project currently provides an installable Python package and a CLI for acquiring and verifying LogHub HDFS v1. HDFS parsing and normalization, trained models, API serving, and the web application are planned. The target MVP date is 15 December 2026.
 
 ## Local setup on Windows
 
-Use Python 3.11 where available. The foundation requires Python 3.11 or newer and has no runtime dependencies outside the standard library. From the repository root in PowerShell, substitute the path to your Python executable if you use a standalone interpreter.
+Use Python 3.11 where available. The package requires Python 3.11 or newer and has no runtime dependencies outside the standard library. From the repository root in PowerShell, substitute the path to your Python executable if you use a standalone interpreter.
 
 ```powershell
 git --version
@@ -21,7 +21,16 @@ py -3.11 -m venv .venv
 git status --short --untracked-files=all
 ```
 
-The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. `.env.example` documents a safe default for the planned API. The package currently requires no environment configuration.
+The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
+
+## Acquire and verify HDFS v1
+
+```powershell
+.\.venv\Scripts\python.exe -m logintel.ingestion.dataset
+.\.venv\Scripts\python.exe -m logintel.ingestion.dataset --inspect
+```
+
+On Windows the data root defaults to `%LOCALAPPDATA%\LogIntel\data`, outside the OneDrive workspace. The CLI verifies the pinned archive checksum, discovers the raw log and label CSV by filename, checks the extracted files, and writes a JSON manifest. See the [storage and CLI guide](data/README.md) for custom locations, offline use, and the manual download fallback.
 
 ## Planned architecture
 
@@ -31,4 +40,4 @@ See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md
 
 ## Dataset and research
 
-The project will use LogHub HDFS v1 for academic research. Attribute the dataset to LOGPAI and cite the LogHub paper where applicable. See the [dataset repository](https://github.com/logpai/loghub), [Zenodo record](https://zenodo.org/records/8196385), [local data layout](data/README.md), and [research references](docs/references.md).
+The project uses LogHub HDFS v1 for academic research. Attribute the dataset to LOGPAI and cite the LogHub paper where applicable. See the [dataset card](docs/dataset_card.md), [dataset repository](https://github.com/logpai/loghub), [Zenodo record](https://zenodo.org/records/8196385), and [research references](docs/references.md).

@@ -22,6 +22,10 @@ htmlcov/
 !/data/README.md
 /artifacts/*
 !/artifacts/README.md
+HDFS_v1.zip
+HDFS_v1/
+.hdfs-stage-*/
+*.part
 
 # Frontend and temporary files
 node_modules/
