@@ -47,6 +47,10 @@ The manifest counts distinct syntactically valid block IDs and reports extra dup
 
 Task 2.1 streamed the entire verified `HDFS.log`. All 11,175,629 physical lines parsed, each with one distinct block ID. The scan checksum matched the dataset manifest and all parser failure categories were zero. This measures raw log parsing coverage. The audit read the raw log and manifest. See the [parser schema, examples, and measured coverage](parsing.md).
 
+## Block session audit · 9 December 2026
+
+Task 2.2 independently verified the raw-log and label CSV checksums and aggregated all 11,175,629 eligible events into 575,061 observed block sessions. Every session matched a label, with 558,223 `Normal` and 16,838 `Anomaly` sessions. There were zero unmatched sessions and zero labels without an observed eligible session. The SQLite audit reconciled every session's template and severity counts. See the [storage schema and measured session distribution](sessionization.md).
+
 ## Limitations
 
 With roughly 3% anomalous sessions, accuracy alone can obscure performance on the minority class. This is one historical HDFS workload and label set. Results support claims about the documented benchmark and split, with independent evidence required for modern deployments, other log sources, incident causes, and future time windows. Count and session-length patterns may help distinguish HDFS classes, which limits claims about sequential reasoning. See [Landauer, Skopik, and Wurzenberger's critical review](https://doi.org/10.1145/3660768).

@@ -11,7 +11,7 @@ $env:LOGINTEL_DATA_DIR = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
 .\.venv\Scripts\python.exe -m logintel.ingestion.dataset
 ```
 
-Allow enough free space for the approximately 186.6 MB archive, all expanded entries, and filesystem overhead. The CLI checks free space before transferring, copying, and extracting. Future intermediate and processed outputs can use sibling directories under the external root.
+Allow enough free space for the approximately 186.6 MB archive, all expanded entries, and filesystem overhead. The acquisition CLI checks free space before transferring, copying, and extracting. Sessionization checks free space before creating its staged database, allowing for the source size, labels, and reserve.
 
 ## CLI commands
 
@@ -44,5 +44,6 @@ if ($LASTEXITCODE -eq 0) {
 - `HDFS_v1/` holds the extracted archive tree. The CLI discovers `HDFS.log` and `anomaly_label.csv` from the ZIP and rejects ambiguous matches.
 - `HDFS_v1/dataset_manifest.json` contains relative file paths, hashes, sizes, counts, timing, sources, and verification status. Differences in measured counts or row quality produce an explicit issue and a nonzero exit. Missing or unreadable files fail verification before a new manifest is written.
 - `HDFS_v1/LOGHUB_DATASET_NOTICE.txt` records the dataset terms and attribution alongside the original archive entries.
+- `HDFS_v1/sessionization/` holds schema-versioned SQLite stores and their matching JSON reports. `sessions_v1_full.sqlite3` and `sessions_v1_first_100000.sqlite3` are separate build scopes. Keep custom `--output` and `--report` paths on the external local drive. Use `python -m logintel.ingestion.sessionize --inspect <database>` to verify an existing pair. See the [sessionization guide](../docs/sessionization.md).
 
 Use LogHub HDFS v1 under the publisher's academic and research-use terms. Retain its notice with copies and attribute it to LOGPAI. See the [dataset card](../docs/dataset_card.md), [official terms and archive](https://zenodo.org/records/8196385), [LogHub repository](https://github.com/logpai/loghub), and [LogHub paper](https://arxiv.org/abs/2008.06448).

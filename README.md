@@ -4,7 +4,7 @@
 
 Keshav Kohli ([GitHub](https://github.com/kohlikeshav890)) · VIT Vellore · B.Tech Information Technology, Semester 6
 
-The project currently provides an installable Python package, a CLI for acquiring and verifying LogHub HDFS v1, and a streaming parser with deterministic templates and coverage diagnostics. The target MVP date is 15 December 2026.
+The project provides CLIs to acquire and verify LogHub HDFS v1, audit raw logs with a deterministic streaming parser, and build a verified SQLite store of block sessions and labels. The target MVP date is 15 December 2026.
 
 ## Local setup on Windows
 
@@ -40,6 +40,18 @@ On Windows the data root defaults to `%LOCALAPPDATA%\LogIntel\data`, outside the
 ```
 
 The CLI resolves `HDFS.log` from the verified manifest and stores a JSON report in the external `HDFS_v1` directory. Use `--data-dir` to override the configured data root or `--log-file` to scan a standalone file. To repeat an audit, use `--output` with a fresh report path. See the [parsing guide](docs/parsing.md) for reusable Python entry points, normalization rules, and measured coverage.
+
+## Build and verify block sessions
+
+```powershell
+$data = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
+$store = Join-Path $data 'HDFS_v1\sessionization\sessions_v1_full.sqlite3'
+.\.venv\Scripts\python.exe -m logintel.ingestion.sessionize --data-dir $data --max-lines 100000
+.\.venv\Scripts\python.exe -m logintel.ingestion.sessionize --data-dir $data
+.\.venv\Scripts\python.exe -m logintel.ingestion.sessionize --data-dir $data --inspect $store
+```
+
+The first command builds an explicitly partial store, and the second builds the full store. Each writes a SQLite database and a JSON report under the external data root. Use `--inspect` for an existing pair or choose new paths with `--output` and `--report` to rebuild. See the [sessionization guide](docs/sessionization.md) for the schema, scope, and measured coverage.
 
 ## Planned architecture
 

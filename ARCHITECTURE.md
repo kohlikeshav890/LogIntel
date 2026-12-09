@@ -1,6 +1,6 @@
 # Architecture
 
-LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset acquisition and verification, raw HDFS parsing, deterministic message normalization, and streaming diagnostics under `ingestion`. The table describes the module responsibilities.
+LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset verification, raw HDFS parsing, deterministic message normalization, streaming diagnostics, and disk-backed block sessionization under `ingestion`. The table describes the module responsibilities.
 
 | Module | Responsibility |
 | --- | --- |
@@ -15,7 +15,8 @@ LogIntel will run as a Python modular monolith with a separately built React cli
 ```mermaid
 flowchart LR
     A[Verified HDFS log and labels] --> B[Shared parsing and sessionization]
-    B --> C[Join labels and create split manifests]
+    B --> I0[Versioned SQLite sessions and labels]
+    I0 --> C[Create split manifests]
     C --> D[Fit shared feature transforms on training sessions]
     D --> E[Train candidates]
     E --> F[Select model and threshold on validation]
@@ -46,7 +47,11 @@ Raw uploads use the same parser and session assembler as training. Structured pr
 
 ## Shared HDFS parsing
 
-`logintel.ingestion.parser` exposes one-record parsing for future raw upload handling and a bounded iterator for offline files. Each outcome carries the original line number. Successful records retain the raw text, message, and ordered distinct block IDs. Failed records carry an explicit category and a bounded preview. `logintel.ingestion.templates` assigns versioned deterministic template IDs without a fit step. The diagnostics CLI checks physical-line coverage against the source manifest and reports all three block-ID categories. The eventual session assembler can apply its own eligibility policy while preserving this source evidence. See the [parsing guide](docs/parsing.md).
+`logintel.ingestion.parser` exposes one-record parsing for future raw upload handling and a bounded iterator for offline files. Each outcome carries the original line number. Successful records retain the raw text, message, and ordered distinct block IDs. Failed records carry an explicit category and a bounded preview. `logintel.ingestion.templates` assigns versioned deterministic template IDs without a fit step. The diagnostics CLI checks physical-line coverage against the source manifest and reports all three block-ID categories. See the [parsing guide](docs/parsing.md).
+
+## Shared block aggregation and offline storage
+
+`logintel.ingestion.sessions` aggregates single-block events using timestamp and line-number extrema and sparse counts by template ID and severity. Bounded future uploads can call the same aggregation logic in memory. The offline CLI flushes bounded batches into SQLite and merges interleaved block histories across batches. It validates source checksums, streams ground truth into a separate table, reconciles global and per-session counts, and stages publication of the audited database and report. Later split generation reads session bounds and labels from the store. Training alone will determine the feature vocabulary. See the [sessionization guide](docs/sessionization.md).
 
 ## Artifact compatibility and serving
 
@@ -54,6 +59,6 @@ A model version identifies a single immutable bundle with model parameters, fitt
 
 ## Memory and integration
 
-Process input line by line and batch transforms. For full-dataset training, use disk-backed session grouping or partition by block ID so all events for a block are available before scoring or splitting. Use sparse event-count features where supported, bound batch sizes and concurrent uploads, and profile CPU time and peak memory on the target laptop.
+Process input line by line and batch transforms. The SQLite intermediate store groups eligible events by block across the full source, with partial scopes identified in metadata. Use sparse event-count features where supported, bound batch sizes and concurrent uploads, and profile CPU time and peak memory on the target laptop.
 
 The React application consumes `/api/v1` through the documented contract. Sentinel can call the same API from its own ingestion and correlation pipeline. LogIntel's local upload and structured scoring paths operate independently of Sentinel.

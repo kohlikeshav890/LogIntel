@@ -62,3 +62,19 @@ Added a strict UTF-8 header parser, slotted success and failure records, ordered
 - Ran `git status --short --untracked-files=all`, `git ls-files --cached`, `git diff --check`, and `git check-ignore -v`. Only Task 2.1 source, documentation, and tests appear as repository changes. The dataset, diagnostics, and local environment are outside Git. Ignore rules cover equivalent generated paths under the checkout.
 
 **Next task · Task 2.2 — Memory-efficient block sessionization and intermediate storage.**
+
+## 9 December 2026 · Task 2.2 complete · HDFS block sessionization
+
+Implemented shared block aggregation, an offline SQLite store with separately streamed ground truth, source checksum verification, and a build and inspection CLI. Database schema `1` retains timestamp and source-line extrema, total events, and sparse template and severity counts per block. The full store records the source scope so downstream split generation can distinguish it from a partial audit.
+
+### Verification
+
+- Ran `.\.venv\Scripts\python.exe -m pytest`, `.\.venv\Scripts\python.exe -m ruff check .`, and `.\.venv\Scripts\python.exe -m pip check` using the existing Python 3.12.14 environment. All 88 tests passed, including the 68 existing tests. Ruff passed and pip reported no broken requirements. The initial sandboxed tests rejected Windows hard-link publication. Publication now uses no-clobber rename on Windows, and the concurrent-output and interruption tests pass.
+- Ran `.\.venv\Scripts\python.exe -m logintel.ingestion.sessionize --data-dir <verified-external-root> --max-lines 100000`. The smoke test included all 100,000 events in two 50,000-line batches, yielding 7,940 observed sessions, 7,940 matches, and 567,121 labels without sessions in the bounded scope. It stored 20 canonical templates. The build took 19.320 seconds, including verification of both complete source files and insertion of all labels. The database was 27,856,896 bytes, and the peak Windows process working set was 79,245,312 bytes. Retained the default batch size for the full build.
+- Reopened the smoke-test database with `--inspect` and verified its checksum, partial status, per-session counts, source metadata, database integrity, and foreign keys. The SQLite database and matching report are in the external `HDFS_v1/sessionization` directory. Publishing there used scoped local-storage permission.
+- Ran `.\.venv\Scripts\python.exe -m logintel.ingestion.sessionize --data-dir <verified-external-root>` with the default batch size. It exited `0` after 845.660 seconds at 13,215 physical lines per second. The raw-log and label SHA-256 values matched the source manifest. All 11,175,629 physical lines were included in 224 batches, with zero parser failures and zero block-category exclusions. The complete store is 572,231,680 bytes. Its peak process working set was 114,823,168 bytes, measured on Windows using `GetProcessMemoryInfo`.
+- The full store contains 575,061 matched sessions and labels, with 558,223 `Normal` and 16,838 `Anomaly`. Both unmatched counts were zero. It stores 140 canonical templates, 4,170,736 block-template count rows, and 709,301 block-severity count rows. Per-session, global reconciliation, SQLite integrity, and foreign-key checks all passed.
+- Ran `--inspect` on `sessions_v1_full.sqlite3`. It exited `0`, rechecked the database SHA-256 against the report, and reproduced the stored coverage and distribution statistics from the read-only database. The finalized database SHA-256 is `951b191d83861c256690527b9e80dd9db5991579af90ab4c229817e438db58cd`.
+- Ran `git status --short --untracked-files=all`, `git diff --check`, and `git check-ignore -v`. Only Task 2.2 source, tests, and documentation are repository changes. Both database and report pairs are outside OneDrive and Git, and the default artifact paths are covered by the existing ignore rules.
+
+**Next task · Task 2.3 — Leakage-safe data splitting and feature engineering.**
