@@ -1,0 +1,38 @@
+# Local Python environments and build outputs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Local data and generated artifacts
+/data/*
+!/data/README.md
+/artifacts/*
+!/artifacts/README.md
+
+# Frontend and temporary files
+node_modules/
+.vite/
+coverage/
+*.log
+*.tmp
+*.temp
+*.swp
+*~
+/tmp/
+
+# Small, maintained fixtures, including representative log excerpts
+!/tests/fixtures/**/*.log

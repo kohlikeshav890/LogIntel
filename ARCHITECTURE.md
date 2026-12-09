@@ -1,0 +1,55 @@
+# Architecture
+
+LogIntel will run as a Python modular monolith with a separately built React client. Task 1.1 installs the `src/logintel` package. The following modules are planned.
+
+| Module | Responsibility |
+| --- | --- |
+| `ingestion` | Parse HDFS headers, normalize variable values, group records by block, track coverage, and preserve source references. |
+| `features` | Fit template vocabulary, transform sessions into ordered numerical features, and version schemas. |
+| `ml` | Train and evaluate baselines, select thresholds, score sessions, and read versioned artifacts. |
+| `explainability` | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
+| `api` | Validate FastAPI requests, orchestrate analyses, and serialize models, results, and evidence. |
+
+## Offline training
+
+```mermaid
+flowchart LR
+    A[Verified HDFS log and labels] --> B[Shared parsing and sessionization]
+    B --> C[Join labels and create split manifests]
+    C --> D[Fit shared feature transforms on training sessions]
+    D --> E[Train candidates]
+    E --> F[Select model and threshold on validation]
+    F --> G[Evaluate frozen choices on test]
+    F --> H[Publish versioned model bundle]
+    G --> I[Publish evaluation report for model version]
+```
+
+Persist a split manifest before fitting learned transforms. Validation and test transforms load the training-fitted state. Record session exclusions, split and feature provenance, timing conditions, and exact dependencies with the run.
+
+## Application inference
+
+```mermaid
+flowchart LR
+    A[React client] --> B[Versioned FastAPI API]
+    S[Future Sentinel] -->|Structured sessions| B
+    B --> C[Shared parsing and session validation]
+    C --> D[Shared feature transform]
+    E[Versioned artifact bundle] --> D
+    E --> F[Scoring and attributions]
+    D --> F
+    C -->|Source references| G[Investigation results]
+    F --> G
+    G --> B
+```
+
+Raw uploads use the same parser and session assembler as training. Structured prediction requests validate caller-supplied block grouping and adapt event fields to that same record representation. Both paths apply the same normalization, eligibility rules, ordered feature schema, and fitted vocabulary. Retain source line numbers or caller-supplied evidence IDs to support drill-down.
+
+## Artifact compatibility and serving
+
+A model version identifies a single immutable bundle with model parameters, fitted preprocessing, ordered feature schema and version, threshold, score direction and kind, and explainer configuration. The bundle manifest records training dataset checksum, split IDs, software versions, and evaluation linkage. Artifact loading must verify manifest compatibility before serving. Load artifacts from trusted local runs. API, payload schema, feature schema, and model versions evolve independently.
+
+## Memory and integration
+
+Process input line by line and batch transforms. For full-dataset training, use disk-backed session grouping or partition by block ID so all events for a block are available before scoring or splitting. Use sparse event-count features where supported, bound batch sizes and concurrent uploads, and profile CPU time and peak memory on the target laptop.
+
+The React application consumes `/api/v1` through the documented contract. Sentinel can call the same API from its own ingestion and correlation pipeline. LogIntel's local upload and structured scoring paths operate independently of Sentinel.

@@ -1,0 +1,13 @@
+# MVP roadmap · 9–15 December 2026
+
+P0 gates define the minimum working workflow. P1 work follows the day's P0 checks.
+
+| Date | P0 implementation | Verification gate | P1 if time permits |
+| --- | --- | --- | --- |
+| 9 Dec | Task 1.1 repository foundation. Next, Task 1.2 dataset acquisition and integrity verification. | Install the foundation, run smoke test and lint, and confirm ignore rules. In Task 1.2, confirm archive MD5 and inventory expected files before parsing. | Record workstation and dataset provenance. |
+| 10 Dec | Parse and normalize HDFS records. Assemble block sessions and record coverage and evidence. | Fixtures cover malformed, multi-block, missing label, and incomplete inputs. Spot-check parsed records and session counts. | Measure streaming throughput. |
+| 11 Dec | Build split manifests, train-fitted feature pipelines, and initial statistical and logistic baselines. | Verify block disjointness, chronological exclusions, unknown templates, and training-only fit. | Profile disk and peak memory. |
+| 12 Dec | Compare feature sets and remaining candidates, including Isolation Forest, Random Forest, and XGBoost. Freeze model and threshold, then evaluate. | Publish reproducible metrics and a compatible model bundle. Check test evaluation uses frozen decisions. | Add precision-recall plots and error slices. |
+| 13 Dec | Implement local and global explanations and the versioned API. | Compare offline and serving features and scores. Verify evidence mapping, validation, and artifact errors. | Add SQLite persistence. |
+| 14 Dec | Build the React upload, triage, drill-down, and evaluation views. | Exercise a representative upload through prediction and evidence display. Check loading, empty, and error states. | Refine chart readability and accessibility. |
+| 15 Dec | Verify and document the local MVP demo. | Re-run the workflow from setup through UI and API. Record limitations, measured performance, and outstanding issues. | Add Docker or CI once the demo gate passes. |
