@@ -31,6 +31,7 @@ HDFS_v1/
 .training-verify-*/
 .experiment-stage-*/
 .comparison-stage-*/
+.evaluation-stage-*/
 **/feature_set_[abc]/dummy_normal/
 **/feature_set_[abc]/statistical_rarity/
 **/feature_set_[abc]/logistic_unweighted/
@@ -44,6 +45,8 @@ task_3_1_run.json
 task_3_2_run.json
 task_3_2_comparison.json
 task_3_2_comparison.md
+evaluation_plan.json
+evaluation_plan.md
 **/feature_set_[abc]/X_*.npz
 **/feature_set_[abc]/feature_schema.json
 **/feature_set_[abc]/feature_manifest.json

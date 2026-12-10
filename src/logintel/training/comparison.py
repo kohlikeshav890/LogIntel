@@ -20,6 +20,7 @@ from logintel.training.experiment import (
     TARGETS_NAME,
     TREE_MODEL_IDS,
     candidate_directory,
+    candidate_provenance,
     inspect_candidate,
     require_new_candidate,
     verify_candidate_binding,
@@ -69,7 +70,7 @@ def _distribution(targets: np.ndarray, scores: np.ndarray) -> dict:
 
 def _validated_result(directory: Path, data: TrainingData, model: str, row_bytes: bytes) -> dict:
     report = inspect_candidate(directory)
-    verify_candidate_binding(report, data, model)
+    verify_candidate_binding(report, data.schema, candidate_provenance(data), model)
     if report["verification"]["exact_reload_score_and_decision_parity"] is not True:
         raise DatasetError(f"Candidate has no verified reload result: {directory}")
     y = data.validation.y
@@ -153,7 +154,7 @@ def _markdown(summary: dict) -> str:
             metrics = row["validation"]
             values = " | ".join(_number(metrics[name]) for name in MEASURES)
             confusion = " / ".join(f"{metrics[key]:,}" for key in ("tp", "tn", "fp", "fn"))
-            threshold = "All normal" if row["threshold"] is None else _number(row["threshold"], 9)
+            threshold = "All normal" if row["threshold"] is None else repr(row["threshold"])
             lines.append(f"| {row['model_id']} | {row['feature_set']} | {threshold} | {values} | {confusion} |")
 
         for row in rows:
@@ -169,7 +170,7 @@ def _markdown(summary: dict) -> str:
                 default = diag["validation_default"]
                 values = " | ".join(_number(default[name]) for name in ("f1", "precision", "recall", "false_positive_rate"))
                 counts = " / ".join(f"{default[key]:,}" for key in ("tp", "tn", "fp", "fn"))
-                lines.append(f"| {row['model_id']} | {row['feature_set']} | {diag['default_threshold']:.9f} | {values} | {counts} |")
+                lines.append(f"| {row['model_id']} | {row['feature_set']} | {diag['default_threshold']!r} | {values} | {counts} |")
 
         lines.extend(["", "### Feature and class-weight changes", "",
                       "| Baseline | Changed | ΔAP | ΔF1 |", "| --- | --- | ---: | ---: |"])

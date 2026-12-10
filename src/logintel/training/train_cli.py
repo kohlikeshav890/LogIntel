@@ -49,9 +49,8 @@ def main(argv: list[str] | None = None) -> int:
             MODEL_IDS,
             TREE_MODEL_IDS,
             candidate_directory,
-            configuration_document,
+            candidate_provenance,
             inspect_candidate,
-            new_estimator,
             require_new_candidate,
             run_candidate,
             verify_candidate_binding,
@@ -106,10 +105,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     if args.suite and (target.exists() or target.is_symlink()):
                         previous = inspect_candidate(target)
-                        verify_candidate_binding(previous, data, model)
-                        expected = configuration_document(schema, model, new_estimator(model, schema.configuration))
-                        if expected != previous["configuration"]:
-                            raise dataset.DatasetError(f"Different candidate configuration at {target}")
+                        verify_candidate_binding(previous, schema, candidate_provenance(data), model)
                         reused.append(str(target))
                         dataset.report(f"Verified existing candidate {target}")
                         continue

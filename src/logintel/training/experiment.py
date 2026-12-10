@@ -158,13 +158,11 @@ def candidate_provenance(data: TrainingData) -> dict:
             "source_identity": data.source_identity}
 
 
-def verify_candidate_binding(report: dict, data: TrainingData, model_id: str) -> None:
-    config = report["configuration"]
-    if (report["provenance"] != candidate_provenance(data) or config["model_id"] != model_id
-            or config["metric_policy"] != METRIC_POLICY
-            or config["threshold_policy"] != ({"decision": "always_normal", "threshold": None}
-                                              if model_id == "dummy_normal" else THRESHOLD_POLICY)):
-        raise DatasetError(f"Existing {model_id} candidate is incompatible with the verified benchmark")
+def verify_candidate_binding(report: dict, schema: FeatureSchema, provenance: dict, model_id: str) -> None:
+    expected = configuration_document(schema, model_id, new_estimator(model_id, schema.configuration))
+    if (report["provenance"] != provenance or report["configuration"] != expected
+            or report["configuration_id"] != json_identity(expected)):
+        raise DatasetError(f"Existing {model_id} candidate differs from the declared configuration or verified benchmark")
 
 
 def _runtime(model: AnomalyEstimator) -> dict:

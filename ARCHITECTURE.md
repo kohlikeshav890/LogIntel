@@ -65,6 +65,8 @@ Before serving, canonicalize offset-bearing structured timestamps to UTC before 
 
 A training candidate records a stable configuration and feature-bound experiment identity, a unique execution ID, and the exact schema alongside fitted Joblib or native XGBoost UBJSON state. A new directory is published after checksum checks and validation score and decision parity on reload. Only trusted local runs are eligible for deserialization. The comparison command checks candidate provenance and recomputes metrics from aligned saved validation scores. Pattern flags are queried against the approved training-pattern index for subgroup analysis. Future serving bundles will add a frozen model decision, evaluation linkage, and explainer configuration, with a separate compatibility gate. API, payload schema, feature schema, and model versions evolve independently.
 
+The final-plan command selects from the audited candidates without SQLite. It uses pinned artifact hashes and validation-only numerical reads. Public inference requires the bound feature schema, the shared session transformer, and count and range validation before the estimator interface. See the [frozen evaluation plan](docs/final_evaluation_plan.md).
+
 ## Memory and integration
 
 Process input line by line and batch transforms. The SQLite intermediate store groups eligible events by block across the full source, with partial scopes identified in metadata. Use sparse event-count features where supported, bound batch sizes and concurrent uploads, and profile CPU time and peak memory on the target laptop.

@@ -1,6 +1,6 @@
 # Task 3.2 · Advanced validation experiments
 
-The primary chronological benchmark and secondary stratified benchmark reuse the approved HDFS v1 feature artifacts. Both protocols draw from the same population, and partitions across protocols may overlap. The stratified results provide a separate benchmark within HDFS v1. All fitting, class weighting, and learned preprocessing are confined to the selected training partition. Thresholds and comparisons use its own validation set. All recorded model metrics are training or validation metrics. No final detector has been selected, and no test scoring has occurred.
+The primary chronological benchmark and secondary stratified benchmark reuse the approved HDFS v1 feature artifacts. Both protocols draw from the same population, and partitions across protocols may overlap. The stratified results provide a separate benchmark within HDFS v1. All fitting, class weighting, and learned preprocessing are confined to the selected training partition. Thresholds and comparisons use its own validation set. All recorded model metrics are training or validation metrics. Task 3.3A froze the detectors and references in the [final evaluation plan](final_evaluation_plan.md). Test scoring remains deferred.
 
 The approved memberships share 10,332 blocks between the two validation sets. Another 30,396 chronological validation blocks belong to stratified training. These overlaps rule out treating the stratified benchmark as external validation or using it to revise decisions for the primary protocol.
 
@@ -140,4 +140,4 @@ The saved run inventory verified 120 original files before and after training, i
 
 ## Interpretation limits
 
-The chronological Set A balanced Logistic Regression validation result from Task 3.1 warrants independent scrutiny. Its within-validation score separation is descriptive. The approved benchmark uses completed block sessions, and repeated behaviour is common even with disjoint block IDs. Rare unseen subgroups provide limited support for claims about novel patterns. The next gate is Task 3.2R, an independent audit of the methodology and implementation.
+The chronological Set A balanced Logistic Regression validation result from Task 3.1 is benchmark-specific. Its within-validation score separation is descriptive. The approved benchmark uses completed block sessions, and repeated behaviour is common even with disjoint block IDs. Rare unseen subgroups provide limited support for claims about novel patterns. Task 3.2R independently reproduced the results and required fixes to strict holdout access, threshold precision, and candidate checks. Earlier Markdown thresholds were rounded for display. Use original candidate JSON or the [frozen plan](final_evaluation_plan.md) for decisions.

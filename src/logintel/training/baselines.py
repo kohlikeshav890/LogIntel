@@ -22,7 +22,7 @@ class AlwaysNormal(AnomalyEstimator):
         return np.zeros(X.shape[0])
 
     def predict(self, X: csr_matrix, threshold: float | None = None) -> np.ndarray:
-        return super().predict(X, threshold)
+        return super().predict(X, None)
 
 
 def _pattern_keys(X: csr_matrix, rows) -> Iterator[bytes]:

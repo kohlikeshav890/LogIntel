@@ -142,3 +142,18 @@ Added normal-only Isolation Forest, sparse Random Forest, and CPU histogram XGBo
 All results come from train and validation partitions. No final detector has been selected, and test scoring remains deferred. The protocols share the HDFS population. Chronological validation shares 30,396 blocks with stratified training and 10,332 blocks with stratified validation. Probability calibration and the effect of high pattern recurrence remain limitations.
 
 **Next task · Task 3.2R — Independent ML methodology and implementation audit.**
+
+## 10 December 2026 · Task 3.3A complete · Audit remediation and frozen evaluation plan
+
+Task 3.2R passed with required fixes on `634f534c96f8b148f4ba6f765fb0a575896f7c42`. Added a holdout-isolated selection path, full configuration and audited report checks, round-trip threshold display, an explicit always-normal dummy, and a versioned plan with exact AP tie-breaking. The [frozen plan guide](docs/final_evaluation_plan.md) records the chosen comparisons, exact thresholds, methodology, and deferred serving gates.
+
+### Verification
+
+- Ran `python -m logintel.training.final_plan --data-dir <verified-external-root> --output <external-evaluation-dir>`. Published plan `6ed3cdb210da003e723624187ab69c59c218fd51f9e3657d71b21f5a3136cd3a` under `HDFS_v1/evaluations/task-3.3a`. Verified all 34 configurations, artifact hashes, validation row IDs, and validation decision vectors. Frozen detector APs were 0.9999999999999999 for chronological balanced Logistic Regression A and 0.9999260741134337 for stratified Random Forest B.
+- Independently inspected the real plan with guards against SQLite connections and test numerical loading, recalculated exact rational AP rankings for both protocols, and reproduced all eight frozen validation score arrays and decisions on trusted reload. Chronological balanced Logistic Regression B and C tie at `1824175/1824446`. C has one fewer column. Independently reproduced the audit result that nine-decimal rounding changed 17 historical validation decision vectors. One ULP above the frozen chronological detector threshold loses one validation anomaly.
+- Rehashed the 120 original files recorded in the Task 3.2 inventory, including the dataset, session database, split memberships, feature artifacts, and Task 3.1 candidates. All matched. All 34 original candidate report and model hashes also matched the pinned run inventories. Membership-only checks reproduced the chronological exclusions and overlaps with stratified train and validation.
+- Ran `python -m pytest --tb=short`. All 175 tests passed, including the original 168. `python -m ruff check .`, `python -m pip check`, and `git diff --check` passed. Git ignore checks cover generated evaluation plans and staging paths.
+
+Training and full-store recertification remain available as separate historical operations. Task 3.3A kept the original fitted candidate artifacts and thresholds. Test scoring remains deferred.
+
+**Next gate · Task 3.3B — Final Test Evaluation and Deployable Model Bundle, subject to separate approval.**
