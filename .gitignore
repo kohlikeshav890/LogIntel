@@ -28,6 +28,14 @@ HDFS_v1/
 .sessionize-*/
 .split-stage-*/
 .feature-stage-*/
+.training-verify-*/
+.experiment-stage-*/
+**/feature_set_[abc]/dummy_normal/
+**/feature_set_[abc]/statistical_rarity/
+**/feature_set_[abc]/logistic_unweighted/
+**/feature_set_[abc]/logistic_balanced/
+*.joblib
+task_3_1_run.json
 **/feature_set_[abc]/X_*.npz
 **/feature_set_[abc]/feature_schema.json
 **/feature_set_[abc]/feature_manifest.json

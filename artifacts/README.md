@@ -1,5 +1,5 @@
 # Generated model artifacts
 
-Store trusted local training bundles in a versioned directory under an external local artifact root, such as `%LOCALAPPDATA%\LogIntel\artifacts` on Windows. The version identifies an immutable model, fitted transforms and template vocabulary, ordered feature schema, score semantics, decision threshold, and explainer configuration. Include a manifest with dataset checksum, split identifiers, dependency versions, and an evaluation report reference.
+Training candidates live under `<data-root>/HDFS_v1/experiments/<protocol-version>/feature_set_<a|b|c>/<model-id>/` by default, outside the repository and OneDrive. Each published candidate has `experiment.json`, an ordered feature schema, a fitted Joblib object, and a row-aligned validation score, label, and ID collection. The report records stable configuration and experiment identities, an execution ID, source and feature provenance, metrics, timings, and file checksums.
 
-The artifact loader and bundle format are planned. Git tracks this guide and ignores generated artifact contents.
+Use `python -m logintel.training.train_cli --inspect <candidate-dir>` for read-only metadata and hash verification. Load Joblib files only when their origin is a trusted local experiment. Checksums validate the recorded bytes. The training outputs are candidate records. A separate serving format and verification gate are planned. Git tracks this guide and ignores generated artifact contents. See the [training guide](../docs/training.md).

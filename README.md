@@ -4,24 +4,24 @@
 
 Keshav Kohli ([GitHub](https://github.com/kohlikeshav890)) · VIT Vellore · B.Tech Information Technology, Semester 6
 
-The project provides CLIs to verify LogHub HDFS v1, build an audited SQLite block-session store, publish evaluation splits, and generate sparse features from training-fitted vocabularies. The target MVP date is 15 December 2026.
+The project provides CLIs to verify LogHub HDFS v1, build an audited SQLite block-session store, publish evaluation splits, generate sparse features from training-fitted vocabularies, and run offline anomaly detection baselines. The target MVP date is 15 December 2026.
 
 ## Local setup on Windows
 
-Use Python 3.11 where available. The package requires Python 3.11 or newer. Ingestion and splitting use the standard library. The optional `features` extra supplies NumPy and SciPy for sparse feature generation and its tests. From the repository root in PowerShell, substitute the path to your Python executable if you use a standalone interpreter.
+Use Python 3.11 where available. The package requires Python 3.11 or newer. Ingestion and splitting use the standard library. The optional `features` extra supplies NumPy and SciPy. The `training` extra installs the feature dependencies and the CPU training stack. From the repository root in PowerShell, substitute the path to your Python executable if you use a standalone interpreter.
 
 ```powershell
 git --version
 py --list-paths
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e '.[dev,features]'
+.\.venv\Scripts\python.exe -m pip install -e '.[dev,training]'
 .\.venv\Scripts\python.exe -c "import logintel; print(logintel.__version__)"
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m ruff check .
 git status --short --untracked-files=all
 ```
 
-The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. The `features` extra pins NumPy 2.2.6 and SciPy 1.15.3. Use `pip install -e .` for a lightweight ingestion and splitting installation. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
+The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. The `features` extra pins NumPy 2.2.6 and SciPy 1.15.3. The `training` extra pins scikit-learn 1.7.2, Joblib 1.5.2, and threadpoolctl 3.6.0. Use `pip install -e .` for a lightweight ingestion and splitting installation. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
 
 Task 2.3A used a Python 3.12.14 virtual environment backed by the Codex-bundled interpreter. Before final delivery, establish a standalone Python installation, rebuild the environment from it, and rerun the verification commands.
 
@@ -76,9 +76,17 @@ $data = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
 
 The builder reuses the verified session database and approved memberships. It fits a vocabulary from training blocks for each protocol and publishes CSR matrices, schemas, shared targets, row IDs, and separate exact-pattern flags. Use `--output` with a fresh destination to build again. See the [feature engineering contract and measurements](docs/feature_engineering.md).
 
+## Run baseline training
+
+```powershell
+.\.venv\Scripts\python.exe -m logintel.training.train_cli --protocol both --configuration A --model all
+```
+
+This runs the always-normal dummy, normal-only rarity, and two Logistic Regression candidates for each protocol, using the approved feature files. The chronological benchmark is primary and the stratified benchmark is reported separately. Average Precision is the primary ranking metric. Learned decision thresholds maximize validation F1 under the documented tie rules. All benchmark comparisons use validation. Test scoring and final selection are deferred. See the [training guide and measured results](docs/training.md).
+
 ## Planned architecture
 
-The Python modular monolith provides shared HDFS parsing, sessionization, and feature extraction for offline training and future inference. FastAPI will expose a versioned REST API for the decoupled React frontend and future Sentinel integration. Planned modelling and serving dependencies include scikit-learn, XGBoost, SHAP, FastAPI, Pydantic, and Uvicorn. The frontend will use React, TypeScript, Vite, Tailwind CSS, and Recharts.
+The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, and offline CPU training. FastAPI will expose a versioned REST API for the decoupled React frontend and future Sentinel integration. Planned modelling and serving dependencies include XGBoost, SHAP, FastAPI, Pydantic, and Uvicorn. The frontend will use React, TypeScript, Vite, Tailwind CSS, and Recharts.
 
 See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [draft API contract](API_CONTRACT.md), [9–15 December roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
 

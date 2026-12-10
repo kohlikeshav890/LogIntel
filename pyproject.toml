@@ -13,6 +13,7 @@ authors = [{ name = "Keshav Kohli" }]
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.9"]
 features = ["numpy==2.2.6", "scipy==1.15.3"]
+training = ["logintel[features]", "scikit-learn==1.7.2", "joblib==1.5.2", "threadpoolctl==3.6.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

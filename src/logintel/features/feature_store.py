@@ -125,6 +125,40 @@ def _manifest(schema_doc: dict, split: dict, partitions: dict, schema_file: dict
             "verification_status": "verified"}
 
 
+def read_verified_feature_manifest(root: Path, split: dict, schema: FeatureSchema) -> tuple[dict, dict]:
+    """Validate a published schema, manifest, and file bytes without decoding partition arrays."""
+    protocol, configuration = schema.protocol, schema.configuration
+    prefix = _config_dir(configuration)
+    document = schema.document()
+    schema_reference = f"{prefix}/{FEATURE_SCHEMA}"
+    manifest = _json(_file(root, f"{prefix}/{FEATURE_MANIFEST}"))
+    report = _json(_file(root, FEATURE_REPORT))
+    if load_schema(_file(root, schema_reference), protocol=protocol, split_id=split["split_id"]) != schema:
+        raise dataset.DatasetError(f"Fitted vocabulary or ordered feature schema differs for {protocol} Set {configuration}")
+    schema_entry = _entry(root, schema_reference, document["schema_id"], manifest["schema"])
+    partitions = manifest["partitions"]
+    if set(partitions) != set(splitting.PARTITIONS):
+        raise dataset.DatasetError("Incomplete or unexpected feature partitions")
+    _match(manifest, _manifest(document, split, partitions, schema_entry), prefix)
+    _match(report, {"artifact_version": ARTIFACT_VERSION, "verification_status": "verified",
+                    "protocol": protocol, "source_split_id": split["split_id"],
+                    "vocabulary_size": len(document["known_templates"])}, protocol)
+    if configuration not in report["configurations"] or report["artifact_ids"][configuration] != manifest["artifact_id"]:
+        raise dataset.DatasetError(f"Feature report does not identify the selected artifact for {protocol} Set {configuration}")
+
+    paths = {}
+    for partition, entry in partitions.items():
+        references = {"matrix": f"{prefix}/X_{partition}.npz", "rows": f"shared/rows_{partition}.txt",
+                      "target": f"shared/y_{partition}.npy", "pattern_seen": f"shared/pattern_seen_{partition}.npy"}
+        for role, relative in references.items():
+            content = entry[role]["content_sha256"]
+            actual = _entry(root, relative, content, entry[role])
+            if role == "rows" and actual["file_sha256"] != content:
+                raise dataset.DatasetError(f"Row identity digest differs for {partition}")
+        paths[partition] = {role: root / relative for role, relative in references.items()}
+    return manifest, paths
+
+
 def _process_protocol(connection: sqlite3.Connection, root: Path, split: dict, report: dict,
                       configurations: tuple[str, ...], *, inspect: bool, started: float, protocol_started: float) -> dict:
     protocol = split["protocol"]

@@ -6,7 +6,7 @@ LogIntel will run as a Python modular monolith with a separately built React cli
 | --- | --- |
 | `ingestion` | Parse HDFS headers, normalize variable values, group records by block, track coverage, and preserve source references. |
 | `features` | Verify session eligibility and split assignments, fit training-only vocabularies, and build versioned sparse features shared with in-memory inference. |
-| `ml` | Train and evaluate baselines, select thresholds, score sessions, and read versioned artifacts. |
+| `training` | Verify train and validation features, fit CPU baselines, choose validation thresholds, and publish candidate artifacts. |
 | `explainability` | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
 | `api` | Validate FastAPI requests, orchestrate analyses, and serialize models, results, and evidence. |
 
@@ -29,7 +29,9 @@ Persist a split manifest before fitting learned transforms. Validation and test 
 
 The implemented split gate verifies the full SQLite artifact and current raw inputs, then admits only the complete schema-1 benchmark with zero record exclusions and exact label coverage. The primary split assigns chronological membership from session bounds and excludes sessions that cross either cutoff. The secondary split uses seeded, per-class block assignment. Both record exact repeated-pattern diagnostics for interpretation and retain membership before any future fitting. See the [split contract and measured results](docs/splitting.md).
 
-The feature builder verifies that same split membership, fits template IDs on its training rows, and streams the retained aggregates through one shared transformation. It stages schemas, CSR matrices, and separately aligned metadata. A future scorer can load the frozen schema and transform a `SessionAggregate` in memory. Later scaling, weighting, and resampling must stay within training. See the [feature engineering contract](docs/feature_engineering.md).
+The feature builder verifies that same split membership, fits template IDs on its training rows, and streams the retained aggregates through one shared transformation. It stages schemas, CSR matrices, and separately aligned metadata. A future scorer can load the frozen schema and transform a `SessionAggregate` in memory. See the [feature engineering contract](docs/feature_engineering.md).
+
+Training verifies the raw source and session database once per run, then checks each requested split, ordered feature schema, and feature checksums. It opens train and validation matrices as CSR, and compares their row identities and targets against verified membership and stored labels. Test feature files are hashed for integrity without numerical loading. The candidate loop reuses the same matrices within a protocol. Fit, including sparse scaling and class weighting, uses training rows. Learned thresholds use validation F1, with Average Precision as the primary ranking metric. The primary chronological and secondary stratified protocols have independent model and configuration identities. See the [training and validation contract](docs/training.md).
 
 ## Application inference
 
@@ -61,7 +63,7 @@ Before serving, canonicalize offset-bearing structured timestamps to UTC before 
 
 ## Artifact compatibility and serving
 
-A model version identifies a single immutable bundle with model parameters, fitted preprocessing, ordered feature schema and version, threshold, score direction and kind, and explainer configuration. The bundle manifest records training dataset checksum, split IDs, software versions, and evaluation linkage. Artifact loading must verify manifest compatibility before serving. Load artifacts from trusted local runs. API, payload schema, feature schema, and model versions evolve independently.
+A training candidate records a stable configuration and feature-bound experiment identity, a unique execution ID, and the exact schema alongside its fitted state. A new directory is published after checksum checks and validation score and decision parity on reload. Only trusted local runs are eligible for Joblib deserialization. Future serving bundles will add a frozen model decision, evaluation linkage, and explainer configuration, with a separate compatibility gate. API, payload schema, feature schema, and model versions evolve independently.
 
 ## Memory and integration
 

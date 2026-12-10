@@ -1,6 +1,6 @@
 # Shared HDFS feature engineering
 
-Task 2.3B creates ordered, sparse inputs for later models of complete observed block sessions. The session store provides counts and time bounds. The benchmark uses complete observed histories, so early anomaly warning, event order, and transitions are outside its scope. Model training remains pending.
+Task 2.3B creates ordered, sparse inputs for models of complete observed block sessions. The session store provides counts and time bounds. The benchmark uses complete observed histories, so early anomaly warning, event order, and transitions are outside its scope. Task 3.1 reuses the published files for the [Set A training and validation benchmarks](training.md).
 
 ## Eligibility and training vocabulary
 
