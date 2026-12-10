@@ -119,7 +119,7 @@ $candidate = Join-Path $hdfs 'experiments\chronological_v1\feature_set_a\logisti
 git diff --check
 ```
 
-Use a fresh external `--output` directory to reproduce a completed run. `--protocol` also accepts either protocol on its own. `--configuration B` and `--configuration C` support the dummy and Logistic Regression candidates. `--inspect` accepts repeatable candidate directories and verifies files without loading Python objects.
+Use a fresh external `--output` directory to reproduce a completed run. `--protocol` also accepts either protocol on its own. Dummy and rarity comparisons use Set A. `--inspect` accepts repeatable candidate directories and verifies files without loading Python objects. See the [Task 3.2 extensions](model_experiments.md) for Sets B and C and additional candidate families.
 
 Recalculate the validation confusion matrix, AP, and ROC-AUC directly from a candidate's saved arrays and threshold.
 
@@ -146,4 +146,4 @@ print("AP", np.sum(-np.diff(recall) * precision[:-1]), "ROC-AUC", roc_auc_score(
 
 ## Limitations
 
-The benchmark uses complete block-session histories. Early warning requires a separate prefix-based evaluation. High behavioural-pattern recurrence, even with disjoint block IDs, limits claims about novel behaviour or transfer to other workloads. The unknown-count column has no training variation. Thresholds can benefit from tuning on validation and therefore need independent evaluation after future choices are frozen. Feature Set B/C experiments and the additional models, including tree-based candidates, belong to Task 3.2.
+The benchmark uses complete block-session histories. Early warning requires a separate prefix-based evaluation. High behavioural-pattern recurrence, even with disjoint block IDs, limits claims about novel behaviour or transfer to other workloads. The unknown-count column has no training variation. Thresholds can benefit from tuning on validation and therefore need independent evaluation after future choices are frozen. The [Task 3.2 comparison](model_experiments.md) extends these baseline results.

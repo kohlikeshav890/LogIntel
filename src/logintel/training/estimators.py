@@ -16,6 +16,11 @@ from logintel.training.thresholds import checked_scores, checked_targets, decisi
 RANDOM_SEED = 42
 
 
+def anomaly_probability(classifier, X) -> np.ndarray:
+    anomaly_index, = np.flatnonzero(classifier.classes_ == 1)
+    return classifier.predict_proba(X)[:, anomaly_index]
+
+
 class AnomalyEstimator(ABC):
     """Fit on aligned CSR features and targets, then emit a row-aligned anomaly score."""
 
@@ -89,5 +94,4 @@ class LogisticAnomaly(AnomalyEstimator):
                                       strict=True))
 
     def _score(self, X: csr_matrix) -> np.ndarray:
-        anomaly_index, = np.flatnonzero(self.pipeline.classes_ == 1)
-        return self.pipeline.predict_proba(X)[:, anomaly_index]
+        return anomaly_probability(self.pipeline, X)

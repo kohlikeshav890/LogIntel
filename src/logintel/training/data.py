@@ -34,6 +34,7 @@ class TrainingData:
     source_identity: dict
     train: TrainingPartition
     validation: TrainingPartition
+    validation_pattern_seen: np.ndarray | None = None
 
 
 def _load_partition(connection: sqlite3.Connection, schema: FeatureSchema, split: dict,
@@ -66,10 +67,12 @@ def _load_partition(connection: sqlite3.Connection, schema: FeatureSchema, split
 
 def verified_training_data(root: Path, database: Path, database_report: Path, split_root: Path,
                            feature_root: Path, protocols: tuple[str, ...],
-                           configuration: str) -> Iterator[TrainingData]:
+                           configuration: str | tuple[str, ...], *,
+                           validation_patterns: bool = False) -> Iterator[TrainingData]:
     """Share source verification and yield one complete train/validation pair at a time."""
-    if configuration not in CONFIGURATIONS:
-        raise ValueError(f"Unsupported feature configuration: {configuration}")
+    configurations = (configuration,) if isinstance(configuration, str) else configuration
+    if not configurations or len(set(configurations)) != len(configurations) or set(configurations) - set(CONFIGURATIONS):
+        raise ValueError(f"Unsupported feature configurations: {configurations}")
     if not protocols or len(set(protocols)) != len(protocols) or set(protocols) - set(splitting.PROTOCOLS):
         raise ValueError("Select at least one unique, supported evaluation protocol")
     log("Verifying the session database and current source bytes")
@@ -83,12 +86,29 @@ def verified_training_data(root: Path, database: Path, database_report: Path, sp
             split = read_split(directory)
             if split["protocol"] != protocol:
                 raise DatasetError(f"Unexpected split protocol in {directory}")
-            log(f"Verifying approved {version} membership and Set {configuration} feature files")
+            log(f"Verifying approved {version} membership")
             verify_split(connection, directory, split, report)
-            schema = FeatureSchema(matrix.fit_vocabulary(connection), protocol, split["split_id"], configuration)
-            manifest, paths = read_verified_feature_manifest(feature_root / version, split, schema)
-            train, validation = (_load_partition(connection, schema, split, name, manifest["partitions"][name], paths[name])
-                                 for name in ("train", "validation"))
-            yield TrainingData(schema, manifest["artifact_id"], split["membership_sha256"],
-                               split["source_identity"], train, validation)
-            del train, validation
+            vocabulary = matrix.fit_vocabulary(connection)
+            for name in configurations:
+                log(f"Verifying approved {version} Set {name} feature files")
+                schema = FeatureSchema(vocabulary, protocol, split["split_id"], name)
+                manifest, paths = read_verified_feature_manifest(feature_root / version, split, schema)
+                train, validation = (_load_partition(connection, schema, split, part, manifest["partitions"][part], paths[part])
+                                     for part in ("train", "validation"))
+                flags = None
+                if validation_patterns:
+                    flags = np.load(paths["validation"]["pattern_seen"], allow_pickle=False)
+                    declared = manifest["partitions"]["validation"]["pattern_seen"]["content_sha256"]
+                    with closing(connection.execute("""
+                        SELECT t.pattern_id IS NOT NULL FROM membership AS m
+                        JOIN session_patterns AS p USING (block_id)
+                        LEFT JOIN training_patterns AS t USING (pattern_id)
+                        WHERE m.partition = 'validation' ORDER BY m.block_id
+                    """)) as rows:
+                        expected_flags = np.fromiter((seen for seen, in rows), dtype=np.uint8)
+                    if (matrix.binary_identity(flags, validation.y.size) != declared
+                            or not np.array_equal(flags, expected_flags)):
+                        raise DatasetError("Validation pattern flags differ from the verified feature bundle or split")
+                yield TrainingData(schema, manifest["artifact_id"], split["membership_sha256"],
+                                   split["source_identity"], train, validation, flags)
+                del train, validation, flags

@@ -6,7 +6,7 @@ LogIntel will run as a Python modular monolith with a separately built React cli
 | --- | --- |
 | `ingestion` | Parse HDFS headers, normalize variable values, group records by block, track coverage, and preserve source references. |
 | `features` | Verify session eligibility and split assignments, fit training-only vocabularies, and build versioned sparse features shared with in-memory inference. |
-| `training` | Verify train and validation features, fit CPU baselines, choose validation thresholds, and publish candidate artifacts. |
+| `training` | Verify train and validation features, fit CPU candidates, choose validation thresholds, and publish candidate artifacts and comparisons. |
 | `explainability` | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
 | `api` | Validate FastAPI requests, orchestrate analyses, and serialize models, results, and evidence. |
 
@@ -31,7 +31,7 @@ The implemented split gate verifies the full SQLite artifact and current raw inp
 
 The feature builder verifies that same split membership, fits template IDs on its training rows, and streams the retained aggregates through one shared transformation. It stages schemas, CSR matrices, and separately aligned metadata. A future scorer can load the frozen schema and transform a `SessionAggregate` in memory. See the [feature engineering contract](docs/feature_engineering.md).
 
-Training verifies the raw source and session database once per run, then checks each requested split, ordered feature schema, and feature checksums. It opens train and validation matrices as CSR, and compares their row identities and targets against verified membership and stored labels. Test feature files are hashed for integrity without numerical loading. The candidate loop reuses the same matrices within a protocol. Fit, including sparse scaling and class weighting, uses training rows. Learned thresholds use validation F1, with Average Precision as the primary ranking metric. The primary chronological and secondary stratified protocols have independent model and configuration identities. See the [training and validation contract](docs/training.md).
+Training verifies the raw source and session database once per run, then checks each requested split, ordered feature schema, and feature checksums. It opens train and validation matrices as CSR, and compares their row identities and targets against verified membership and stored labels. Test feature files are hashed for integrity without numerical loading. The candidate loop reuses matrices within each protocol and feature configuration. Fit, including sparse scaling and class weighting, uses training rows. Isolation Forest uses normal training rows. XGBoost converts its own inputs to dense float32 through the same ordered adapter for fit and scoring, with implicit CSR entries preserved as numeric zeros and scoring performed in bounded batches. Learned thresholds use validation F1, with Average Precision as the primary ranking metric. The primary chronological and secondary stratified protocols have distinct candidate identities and share the underlying HDFS population. See the [training and validation contract](docs/training.md) and [advanced experiments](docs/model_experiments.md).
 
 ## Application inference
 
@@ -63,7 +63,7 @@ Before serving, canonicalize offset-bearing structured timestamps to UTC before 
 
 ## Artifact compatibility and serving
 
-A training candidate records a stable configuration and feature-bound experiment identity, a unique execution ID, and the exact schema alongside its fitted state. A new directory is published after checksum checks and validation score and decision parity on reload. Only trusted local runs are eligible for Joblib deserialization. Future serving bundles will add a frozen model decision, evaluation linkage, and explainer configuration, with a separate compatibility gate. API, payload schema, feature schema, and model versions evolve independently.
+A training candidate records a stable configuration and feature-bound experiment identity, a unique execution ID, and the exact schema alongside fitted Joblib or native XGBoost UBJSON state. A new directory is published after checksum checks and validation score and decision parity on reload. Only trusted local runs are eligible for deserialization. The comparison command checks candidate provenance and recomputes metrics from aligned saved validation scores. Pattern flags are queried against the approved training-pattern index for subgroup analysis. Future serving bundles will add a frozen model decision, evaluation linkage, and explainer configuration, with a separate compatibility gate. API, payload schema, feature schema, and model versions evolve independently.
 
 ## Memory and integration
 

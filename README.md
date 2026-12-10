@@ -21,7 +21,7 @@ py -3.11 -m venv .venv
 git status --short --untracked-files=all
 ```
 
-The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. The `features` extra pins NumPy 2.2.6 and SciPy 1.15.3. The `training` extra pins scikit-learn 1.7.2, Joblib 1.5.2, and threadpoolctl 3.6.0. Use `pip install -e .` for a lightweight ingestion and splitting installation. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
+The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. The `features` extra pins NumPy 2.2.6 and SciPy 1.15.3. The `training` extra pins scikit-learn 1.7.2, Joblib 1.5.2, and threadpoolctl 3.6.0. The `advanced` extra includes training and XGBoost 3.1.3. Use `pip install -e .` for a lightweight ingestion and splitting installation. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
 
 Task 2.3A used a Python 3.12.14 virtual environment backed by the Codex-bundled interpreter. Before final delivery, establish a standalone Python installation, rebuild the environment from it, and rerun the verification commands.
 
@@ -84,9 +84,21 @@ The builder reuses the verified session database and approved memberships. It fi
 
 This runs the always-normal dummy, normal-only rarity, and two Logistic Regression candidates for each protocol, using the approved feature files. The chronological benchmark is primary and the stratified benchmark is reported separately. Average Precision is the primary ranking metric. Learned decision thresholds maximize validation F1 under the documented tie rules. All benchmark comparisons use validation. Test scoring and final selection are deferred. See the [training guide and measured results](docs/training.md).
 
+## Run advanced training and validation comparison
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+$data = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
+& $python -m pip install -e '.[dev,advanced]'
+& $python -m logintel.training.train_cli --data-dir $data --protocol both --suite task3.2
+& $python -m logintel.training.train_cli --data-dir $data --compare (Join-Path $data 'HDFS_v1\comparisons\task-3.2')
+```
+
+The suite fits Isolation Forest, Random Forest, and XGBoost on Sets A, B, and C and extends Logistic Regression to Sets B and C. It verifies and reuses completed suite candidates. The comparison combines their validation results with the verified Set A baselines. See [model configurations, measured results, and inspection commands](docs/model_experiments.md).
+
 ## Planned architecture
 
-The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, and offline CPU training. FastAPI will expose a versioned REST API for the decoupled React frontend and future Sentinel integration. Planned modelling and serving dependencies include XGBoost, SHAP, FastAPI, Pydantic, and Uvicorn. The frontend will use React, TypeScript, Vite, Tailwind CSS, and Recharts.
+The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, and offline CPU training. FastAPI will expose a versioned REST API for the decoupled React frontend and future Sentinel integration. Planned modelling and serving dependencies include SHAP, FastAPI, Pydantic, and Uvicorn. The frontend will use React, TypeScript, Vite, Tailwind CSS, and Recharts.
 
 See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [draft API contract](API_CONTRACT.md), [9–15 December roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
 

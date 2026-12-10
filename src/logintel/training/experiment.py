@@ -22,19 +22,28 @@ from logintel.ingestion.dataset import DatasetError
 from logintel.ingestion.sessionize import peak_process_memory
 from logintel.training.baselines import AlwaysNormal, StatisticalRarity
 from logintel.training.data import TrainingData
-from logintel.training.estimators import RANDOM_SEED, AnomalyEstimator, LogisticAnomaly
+from logintel.training.estimators import AnomalyEstimator, LogisticAnomaly
 from logintel.training.metrics import METRIC_POLICY, decision_metrics, evaluate
 from logintel.training.thresholds import THRESHOLD_POLICY, decisions, select_threshold
+from logintel.training.trees import (
+    TREE_JOBS,
+    IsolationAnomaly,
+    RandomForestAnomaly,
+    XGBoostAnomaly,
+)
 
 EXPERIMENT_VERSION = 1
 REPORT_NAME = "experiment.json"
 SCHEMA_NAME = "feature_schema.json"
 MODEL_NAME = "model.joblib"
+XGB_MODEL_NAME = "model.ubj"
 SCORES_NAME = "validation_scores.npy"
 ROWS_NAME = "validation_rows.txt"
 TARGETS_NAME = "validation_targets.npy"
 FILES = (SCHEMA_NAME, MODEL_NAME, SCORES_NAME, ROWS_NAME, TARGETS_NAME)
 MODEL_IDS = ("dummy_normal", "statistical_rarity", "logistic_unweighted", "logistic_balanced")
+TREE_MODEL_IDS = ("isolation_forest", "random_forest", "xgboost")
+EXPERIMENT_ERRORS = (DatasetError, OSError, EOFError, KeyError, TypeError, ValueError, RuntimeError, ImportError)
 
 
 def candidate_directory(output: Path, protocol: str, configuration: str, model_id: str) -> Path:
@@ -47,19 +56,26 @@ def require_new_candidate(path: Path) -> None:
 
 
 def new_estimator(model_id: str, configuration: str) -> AnomalyEstimator:
+    if model_id in ("dummy_normal", "statistical_rarity") and configuration != "A":
+        raise ValueError(f"{model_id} is defined on Feature Set A")
     if model_id == "dummy_normal":
         return AlwaysNormal()
     if model_id == "statistical_rarity":
-        if configuration != "A":
-            raise ValueError("Statistical rarity is defined on Feature Set A")
         return StatisticalRarity()
     if model_id in ("logistic_unweighted", "logistic_balanced"):
         return LogisticAnomaly("balanced" if model_id == "logistic_balanced" else None)
+    if model_id in TREE_MODEL_IDS:
+        return dict(zip(TREE_MODEL_IDS, (IsolationAnomaly, RandomForestAnomaly, XGBoostAnomaly), strict=True))[model_id]()
     raise ValueError(f"Unsupported model: {model_id}")
 
 
 def configuration_document(schema: FeatureSchema, model_id: str, model: AnomalyEstimator) -> dict:
     parameters, preprocessing = model.parameters()
+    rows = "all"
+    if isinstance(model, (StatisticalRarity, IsolationAnomaly)):
+        rows = "normal_only"
+    elif isinstance(model, AlwaysNormal):
+        rows = "no_learned_parameters"
     return {
         "configuration_version": EXPERIMENT_VERSION,
         "evaluation_protocol": PROTOCOL_VERSIONS[schema.protocol],
@@ -67,10 +83,8 @@ def configuration_document(schema: FeatureSchema, model_id: str, model: AnomalyE
         "model_id": model_id,
         "estimator_parameters": parameters,
         "preprocessing_parameters": preprocessing,
-        "random_seed": RANDOM_SEED if isinstance(model, LogisticAnomaly) else None,
-        "fit_policy": {"partition": "train", "rows": "normal_only" if isinstance(model, StatisticalRarity)
-                       else "no_learned_parameters" if isinstance(model, AlwaysNormal) else "all",
-                       "resampling": False},
+        "random_seed": parameters.get("random_state"),
+        "fit_policy": {"partition": "train", "rows": rows, "resampling": False},
         "score_kind": model.score_kind,
         "score_orientation": "higher_is_more_anomalous",
         "threshold_policy": {"decision": "always_normal", "threshold": None} if isinstance(model, AlwaysNormal)
@@ -102,9 +116,10 @@ def inspect_candidate(directory: Path) -> dict:
             or report["experiment_id"] != json_identity({"configuration_id": report["configuration_id"],
                                                          "provenance": provenance})):
         raise DatasetError(f"Incompatible candidate identity or status: {directory}")
-    if set(report["files"]) != set(FILES):
+    names = _candidate_files(configuration["model_id"])
+    if set(report["files"]) != set(names):
         raise DatasetError(f"Missing or unexpected candidate files in {directory}")
-    for name in FILES:
+    for name in names:
         if _file_entry(directory / name) != report["files"][name]:
             raise DatasetError(f"Candidate checksum or size differs: {directory / name}")
     schema = load_schema(directory / SCHEMA_NAME, split_id=provenance["split_id"])
@@ -115,23 +130,54 @@ def inspect_candidate(directory: Path) -> dict:
     return report
 
 
+def _candidate_files(model_id: str) -> tuple[str, ...]:
+    return (SCHEMA_NAME, XGB_MODEL_NAME, SCORES_NAME, ROWS_NAME, TARGETS_NAME) if model_id == "xgboost" else FILES
+
+
+def _load_model(directory: Path, model_id: str) -> AnomalyEstimator:
+    if model_id == "xgboost":
+        return XGBoostAnomaly.restore(directory / XGB_MODEL_NAME)
+    return joblib.load(directory / MODEL_NAME)
+
+
 def load_trusted_model(directory: Path, expected_schema: FeatureSchema) -> AnomalyEstimator:
     """Load a trusted, locally generated candidate after checking its expected schema."""
     report = inspect_candidate(directory)
     if report["provenance"]["feature_schema_id"] != expected_schema.document()["schema_id"]:
         raise DatasetError("Candidate model does not use the expected feature schema")
-    model = joblib.load(directory / MODEL_NAME)
+    model = _load_model(directory, report["configuration"]["model_id"])
     if not isinstance(model, AnomalyEstimator) or model.feature_dimension != expected_schema.dimension:
         raise DatasetError("Candidate model is incompatible with its feature schema")
     return model
 
 
-def _runtime() -> dict:
-    return {
+def candidate_provenance(data: TrainingData) -> dict:
+    schema = data.schema
+    return {"split_id": schema.split_id, "membership_sha256": data.membership_sha256,
+            "feature_artifact_id": data.feature_artifact_id, "feature_schema_id": schema.document()["schema_id"],
+            "source_identity": data.source_identity}
+
+
+def verify_candidate_binding(report: dict, data: TrainingData, model_id: str) -> None:
+    config = report["configuration"]
+    if (report["provenance"] != candidate_provenance(data) or config["model_id"] != model_id
+            or config["metric_policy"] != METRIC_POLICY
+            or config["threshold_policy"] != ({"decision": "always_normal", "threshold": None}
+                                              if model_id == "dummy_normal" else THRESHOLD_POLICY)):
+        raise DatasetError(f"Existing {model_id} candidate is incompatible with the verified benchmark")
+
+
+def _runtime(model: AnomalyEstimator) -> dict:
+    runtime = {
         "logintel": __version__, "python": platform.python_version(), "numpy": np.__version__,
         "scipy": scipy.__version__, "scikit_learn": sklearn.__version__, "joblib": joblib.__version__,
         "threadpoolctl": threadpoolctl.__version__, "system": platform.system(), "machine": platform.machine(),
     }
+    if isinstance(model, XGBoostAnomaly):
+        import xgboost
+
+        runtime["xgboost"] = xgboost.__version__
+    return runtime
 
 
 def run_candidate(data: TrainingData, output: Path, model_id: str) -> dict:
@@ -145,12 +191,12 @@ def run_candidate(data: TrainingData, output: Path, model_id: str) -> dict:
     configuration = configuration_document(schema, model_id, model)
     configuration_id = json_identity(configuration)
     document = schema.document()
-    provenance = {"split_id": schema.split_id, "membership_sha256": data.membership_sha256,
-                  "feature_artifact_id": data.feature_artifact_id, "feature_schema_id": document["schema_id"],
-                  "source_identity": data.source_identity}
+    provenance = candidate_provenance(data)
     experiment_id = json_identity({"configuration_id": configuration_id, "provenance": provenance})
 
-    with threadpoolctl.threadpool_limits(limits=1):
+    openmp_limit = TREE_JOBS if model_id in TREE_MODEL_IDS else 1
+    with (threadpoolctl.threadpool_limits(limits=1, user_api="blas"),
+          threadpoolctl.threadpool_limits(limits=openmp_limit, user_api="openmp")):
         threadpools = [{key: pool[key] for key in ("user_api", "internal_api", "num_threads", "version")}
                        for pool in threadpoolctl.threadpool_info()]
         start = time.perf_counter()
@@ -159,6 +205,7 @@ def run_candidate(data: TrainingData, output: Path, model_id: str) -> dict:
         start = time.perf_counter()
         validation_scores = model.score_anomaly(data.validation.X)
         validation_seconds = time.perf_counter() - start
+        validation_dense_bytes = model.score_dense_bytes if isinstance(model, XGBoostAnomaly) else None
         threshold = None if isinstance(model, AlwaysNormal) else select_threshold(data.validation.y, validation_scores)
         start = time.perf_counter()
         train_scores = model.score_anomaly(data.train.X)
@@ -171,9 +218,7 @@ def run_candidate(data: TrainingData, output: Path, model_id: str) -> dict:
         diagnostics = {}
         if isinstance(model, LogisticAnomaly):
             fit_usage = {"normal_rows": training["normals"], "anomaly_rows": training["anomalies"], "status": "converged"}
-            diagnostics = {"iterations": model.iterations, "class_weights": model.class_weights,
-                           "default_threshold": model.default_threshold,
-                           "validation_default": decision_metrics(data.validation.y, validation_scores, model.default_threshold)}
+            diagnostics = {"iterations": model.iterations, "class_weights": model.class_weights}
         elif isinstance(model, StatisticalRarity):
             fit_usage = {"normal_rows": model.normal_count, "anomaly_rows": 0, "status": "fitted"}
             unseen_score = -np.log(1.0 / (model.normal_count + 1))
@@ -181,34 +226,59 @@ def run_candidate(data: TrainingData, output: Path, model_id: str) -> dict:
             diagnostics = {"distinct_normal_patterns": len(model.pattern_counts), "validation_seen_rows": seen,
                            "validation_unseen_rows": validation["rows"] - seen,
                            "validation_seen_fraction": seen / validation["rows"]}
+        elif isinstance(model, IsolationAnomaly):
+            fit_usage = {"normal_rows": model.normal_count, "anomaly_rows": 0, "status": "fitted"}
+            diagnostics = {"tree_count": len(model.model.estimators_), "samples_per_tree": model.model.max_samples_,
+                           "score_offset": model.model.offset_}
+        elif isinstance(model, RandomForestAnomaly):
+            fit_usage = {"normal_rows": training["normals"], "anomaly_rows": training["anomalies"], "status": "fitted"}
+            diagnostics = {"tree_count": len(model.model.estimators_), "class_weight_policy": "balanced_subsample",
+                           "bootstrap_rows_per_tree": training["rows"], "scoring_jobs": 1}
+        elif isinstance(model, XGBoostAnomaly):
+            fit_usage = {"normal_rows": training["normals"], "anomaly_rows": training["anomalies"], "status": "fitted"}
+            diagnostics = {"tree_count": model.model.get_booster().num_boosted_rounds(),
+                           "scale_pos_weight": model.scale_pos_weight, "fit_dense_bytes": model.fit_dense_bytes,
+                           "validation_score_peak_dense_bytes": validation_dense_bytes,
+                           "train_score_peak_dense_bytes": model.score_dense_bytes}
+        default = getattr(model, "default_threshold", None)
+        if default is not None:
+            diagnostics.update(default_threshold=default,
+                               validation_default=decision_metrics(data.validation.y, validation_scores, default))
 
         destination.parent.mkdir(parents=True, exist_ok=True)
+        names = _candidate_files(model_id)
+        model_file = XGB_MODEL_NAME if isinstance(model, XGBoostAnomaly) else MODEL_NAME
         with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".experiment-stage-") as temporary:
             stage = Path(temporary)
             _write_json(stage / SCHEMA_NAME, document)
-            joblib.dump(model, stage / MODEL_NAME, compress=3)
+            if isinstance(model, XGBoostAnomaly):
+                model.model.save_model(stage / model_file)
+            else:
+                joblib.dump(model, stage / model_file, compress=3)
             np.save(stage / SCORES_NAME, validation_scores, allow_pickle=False)
             np.save(stage / TARGETS_NAME, data.validation.y, allow_pickle=False)
             (stage / ROWS_NAME).write_text("\n".join(data.validation.row_ids) + "\n", encoding="ascii", newline="\n")
             # This stage contains a model just generated by this process.
-            restored = joblib.load(stage / MODEL_NAME)
+            restored = _load_model(stage, model_id)
             saved_scores = np.load(stage / SCORES_NAME, allow_pickle=False)
             reloaded_scores = restored.score_anomaly(data.validation.X)
             if (not np.array_equal(validation_scores, saved_scores) or not np.array_equal(saved_scores, reloaded_scores)
                     or not np.array_equal(decisions(saved_scores, threshold), decisions(reloaded_scores, threshold))):
                 raise DatasetError("Candidate reload differs from the original validation scores or decisions")
-            files = {name: _file_entry(stage / name) for name in FILES}
+            files = {name: _file_entry(stage / name) for name in names}
             report = {
                 "experiment_version": EXPERIMENT_VERSION, "verification_status": "verified",
                 "experiment_id": experiment_id, "configuration_id": configuration_id, "execution_id": uuid4().hex,
                 "started_at_utc": timestamp, "configuration": configuration, "provenance": provenance,
-                "runtime": _runtime(), "files": files, "fit_usage": fit_usage, "diagnostics": diagnostics,
+                "runtime": _runtime(model), "files": files, "fit_usage": fit_usage, "diagnostics": diagnostics,
                 "decision_threshold": threshold, "threshold_selected_on": None if isinstance(model, AlwaysNormal) else "validation",
                 "train": training, "validation": validation,
                 "execution": {"fit_seconds": fit_seconds, "train_scoring_seconds": train_seconds,
                               "validation_scoring_seconds": validation_seconds,
                               "validation_rows_per_second": validation["rows"] / validation_seconds,
-                              "numerical_thread_limit": 1, "observed_threadpools": threadpools,
+                              "blas_thread_limit": 1, "openmp_thread_limit": openmp_limit,
+                              "candidate_jobs": TREE_JOBS if model_id in TREE_MODEL_IDS else 1,
+                              "observed_threadpools": threadpools,
                               "process_peak_memory": peak_process_memory(),
                               "elapsed_through_reload_seconds": time.perf_counter() - started},
                 "verification": {"validation_rows_sha256": files[ROWS_NAME]["sha256"],
@@ -219,4 +289,4 @@ def run_candidate(data: TrainingData, output: Path, model_id: str) -> dict:
             require_new_candidate(destination)
             stage.rename(destination)
     return {**report, "directory": str(destination),
-            "artifact_bytes": sum((destination / name).stat().st_size for name in (*FILES, REPORT_NAME))}
+            "artifact_bytes": sum((destination / name).stat().st_size for name in (*names, REPORT_NAME))}
