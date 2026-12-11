@@ -108,13 +108,13 @@ $env:LOGINTEL_DATA_DIR = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
 .\.venv\Scripts\python.exe -m logintel.api
 ```
 
-Use the Python and numerical dependency versions recorded by the trusted primary bundle. The API binds to `127.0.0.1:8000` by default and serves readiness, model metadata, log upload, and saved analysis summaries. The complete training dataset is unnecessary at startup. See the [backend guide](docs/backend.md) and [local Swagger UI](http://127.0.0.1:8000/docs).
+Use the Python and numerical dependency versions recorded by the trusted primary bundle. The API binds to `127.0.0.1:8000` by default and serves readiness, model metadata, log upload, saved analyses, session and evidence investigation, structured prediction, and published evaluation. The training dataset is unnecessary at startup. See the [backend guide](docs/backend.md), [frontend integration guide](docs/investigation_api.md), and [local Swagger UI](http://127.0.0.1:8000/docs).
 
 Upload one uncompressed HDFS log with multipart field `file`. The default limit is 25 MiB. The API returns a status URL after local analysis and stores the original bytes and evidence index under the external data root. See the [upload examples and storage guide](docs/analysis_storage.md).
 
 ## Architecture
 
-The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, offline CPU training, and a versioned FastAPI backend with persistent upload analysis. Structured prediction, investigation endpoints, the React frontend, and future Sentinel integration are planned.
+The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, offline CPU training, and a versioned FastAPI backend with persistent upload analysis. The React frontend, explainability views, and Sentinel integration are planned.
 
 See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [API contract](API_CONTRACT.md), [9–15 December roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
 

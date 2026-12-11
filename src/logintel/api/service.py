@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from logintel.api.evaluation import EvaluationReport, build_evaluation
 from logintel.api.schemas import ModelMetadata
 from logintel.ingestion.dataset import DatasetError
 from logintel.model_bundle import ModelBundle, load_model_bundle
@@ -12,9 +13,10 @@ from logintel.model_bundle import ModelBundle, load_model_bundle
 class ModelService:
     bundle: ModelBundle
     metadata: ModelMetadata
+    evaluation: EvaluationReport
 
     @classmethod
-    def load(cls, directory: Path, *, expected_id: str) -> "ModelService":
+    def load(cls, directory: Path, *, expected_id: str, evaluation_directory: Path | None = None) -> "ModelService":
         bundle = load_model_bundle(directory, expected_id=expected_id)
         identity = bundle.identity
         schema = bundle.schema.document()
@@ -49,4 +51,4 @@ class ModelService:
             test=identity["test"],
             limitations=identity["limitations"],
         )
-        return cls(bundle, metadata)
+        return cls(bundle, metadata, build_evaluation(metadata, identity, evaluation_directory))

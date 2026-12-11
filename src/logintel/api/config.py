@@ -24,6 +24,7 @@ MIB = 1024**2
 MULTIPART_OVERHEAD = 64 * 1024
 PRIMARY_BUNDLE_PATH = Path(DATASET_FOLDER) / "model_bundles" / "logintel_primary_v1"
 PRIMARY_BUNDLE_ID = "48b0ee91acbeaed7acf3702a8f082d9a15408bf52e857e54d1b78fa11ec61017"
+FINAL_EVALUATION_PATH = Path(DATASET_FOLDER) / "evaluations" / "task-3.3b"
 BundleID = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -54,8 +55,13 @@ class Settings(BaseModel):
     max_index_bytes: int = Field(default=96 * MIB, ge=64 * 1024, le=1024 * MIB)
     min_storage_free_bytes: int = Field(default=128 * MIB, ge=0)
     max_stored_analyses: int = Field(default=100, ge=1, le=10_000)
+    max_evidence_preview_bytes: int = Field(default=1024, ge=1, le=4096)
+    max_evidence_page_bytes: int = Field(default=64 * 1024, ge=1, le=256 * 1024)
+    max_prediction_bytes: int = Field(default=MIB, ge=1, le=4 * MIB)
+    max_prediction_events: int = Field(default=5000, ge=1, le=1_000_000)
+    evaluation_path: Path = FINAL_EVALUATION_PATH
 
-    @field_validator("data_dir", "model_bundle_path", "analysis_storage_dir", mode="before")
+    @field_validator("data_dir", "model_bundle_path", "analysis_storage_dir", "evaluation_path", mode="before")
     @classmethod
     def check_path(cls, path):
         if isinstance(path, str) and not path.strip():
@@ -103,6 +109,10 @@ class Settings(BaseModel):
     @property
     def bundle_directory(self) -> Path:
         return (data_root(self.data_dir) / self.model_bundle_path.expanduser()).resolve()
+
+    @property
+    def evaluation_directory(self) -> Path:
+        return (data_root(self.data_dir) / self.evaluation_path.expanduser()).resolve()
 
     @property
     def analysis_directory(self) -> Path:

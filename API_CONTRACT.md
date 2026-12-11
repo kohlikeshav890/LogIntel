@@ -1,6 +1,6 @@
 # REST API contract
 
-The local API provides readiness, model metadata, multipart analysis, and saved summaries.
+The local API provides readiness, model metadata, multipart analysis, session investigation, structured prediction, and published evaluation.
 
 | Method and path | Status | Behaviour |
 | --- | --- | --- |
@@ -9,63 +9,40 @@ The local API provides readiness, model metadata, multipart analysis, and saved 
 | `POST /api/v1/analyses` | Implemented | Accept one uncompressed HDFS log as multipart field `file`. Return `202` with `analysis_id`, `status`, and `status_url`, plus a `Location` header. The local implementation completes processing before responding. |
 | `GET /api/v1/analyses` | Implemented | Return saved analysis summaries in reverse creation order, with optional `limit` and `cursor`. |
 | `GET /api/v1/analyses/{analysis_id}` | Implemented | Return `running`, `completed`, or `failed` with source metadata, frozen model provenance, and available diagnostics. |
-| `GET /api/v1/analyses/{id}/sessions` | Planned | Return a paginated session list with optional label filter and score sorting. Include an eligibility status for excluded sessions. |
-| `GET /api/v1/analyses/{id}/logs` | Planned | Return paginated raw records with source line numbers and optional session filter. |
-| `GET /api/v1/analyses/{id}/sessions/{session_id}` | Planned | Return session details, score and decision when eligible, local attributions, and raw evidence references. |
-| `POST /api/v1/predict` | Planned | Score one structured complete session synchronously and return `200`. |
-| `GET /api/v1/evaluation` | Planned | Return a published evaluation and global explanation summary linked to the active model version and split protocol. |
+| `GET /api/v1/analyses/{analysis_id}/sessions` | Implemented | List sessions with label and exact block filters, deterministic sorting, and cursor pagination. |
+| `GET /api/v1/analyses/{analysis_id}/sessions/{session_id}` | Implemented | Return stored decisions, bounded template counts, severity counts, coverage, provenance, and multi-block evidence references. |
+| `GET /api/v1/analyses/{analysis_id}/logs` | Implemented | List indexed evidence in source order with exact offsets and bounded raw-text previews. |
+| `POST /api/v1/predict` | Implemented | Score one structured complete session synchronously and return `200`. Supports event payloads and aggregate payloads. |
+| `GET /api/v1/evaluation` | Implemented | Return the primary detector's published metrics and the optional verified comparisons and pattern subgroups. |
 
-Readiness, metadata, and upload return `503` with error code `model_unavailable` if the process is serving without a loaded model. An invalid or missing startup bundle prevents startup. Swagger UI lives at `/docs` and the OpenAPI document at `/openapi.json`. See the [backend guide](docs/backend.md) for response examples and configuration.
+Endpoints that require the active model return `503` with error code `model_unavailable` if the process is serving without a loaded model. An invalid or missing startup bundle prevents startup. Swagger UI lives at `/docs` and the OpenAPI document at `/openapi.json`. See the [backend guide](docs/backend.md) and [React integration guide](docs/investigation_api.md).
 
 `model_version` and `bundle_id` identify the same immutable served model in Task 4.1. `experiment_id` links to the training candidate and `final_evaluation_id` links to the published evaluation. Feature schema identity is exposed as `feature_schema_id` and `feature_schema_version`. The bundle declares `score_calibrated: false` and the HTTP score kind is `anomaly_score`. `decision_rule: "score_gte"` applies the full-precision threshold inclusively.
 
-The analysis list contains `items` and a nullable `next_cursor`. Pass the returned cursor to retrieve older items. Analysis IDs are 32 lowercase hexadecimal characters. Invalid syntax returns `422` and a well-formed unknown ID returns `404`. The summary resource returns `200` for each stored lifecycle status. Diagnostics are available on completion and describe the input and model outputs. Planned investigation detail endpoints may return `409` when requested results are unavailable.
+The analysis list contains `items` and a nullable numeric `next_cursor`. Pass the returned cursor to retrieve older items. Analysis IDs are 32 lowercase hexadecimal characters. Invalid syntax returns `422` and a well-formed unknown ID returns `404`. The summary resource returns `200` for each stored lifecycle status. Investigation results require `completed` status and return `409` for running or failed analyses.
 
-## Planned structured prediction
+## Investigation
 
-Example request for payload schema `1`. All shown fields are required except `evidence_id`. Timestamps are RFC 3339 with an explicit offset. The caller supplies ordered events for one block, including message text before normalization, and asserts session completeness. Every event must belong exclusively to the supplied `session_id`. Repeated or out-of-order events must follow the same validation rules as the raw upload pipeline.
+- Session list accepts `limit`, `cursor`, `label=all|normal|anomalous|unscorable`, exact `session_id`, `sort=score|event_count|observed_timestamp`, and `direction=asc|desc`. Defaults are all labels, score descending, and the configured page size. Null scores sort last in either direction. Ties use ascending block ID. Observed timestamp sorting uses the latest observed timestamp.
+- Session detail accepts `template_limit` and `template_cursor`. It returns null score and label for unscorable blocks and null template `known` flags when the original feature schema is unavailable. Multi-block references show the first ten associated lines in source order. Use the logs endpoint with `session_id` and `exclusion_reason=multiple_blocks` for the rest.
+- Logs accepts `limit`, `cursor`, `session_id`, `template_id`, `severity`, `parse_status=parsed|failed`, `eligible=true|false`, and `exclusion_reason`. Filters combine with AND. Raw previews may be truncated independently of record eligibility. The API reports exact offset and length even for truncated previews.
+- Session and evidence cursors are opaque strings tied to their analysis, filters and sort. Clear the cursor when those inputs change. Template cursors are tied to the analysis and session. A null cursor marks the final page. The raw byte budget may end a page before `limit`.
 
-Before implementing structured prediction, canonicalize offset-bearing timestamps to UTC before ordering or aggregation. Raw HDFS timestamps retain their source wall time and unspecified timezone. The upload path includes multi-block evidence in associated blocks' observed timestamp bounds and uses single-block records for predictive aggregates.
+## Structured prediction
 
-```json
-{
-  "schema_version": "1",
-  "session_id": "blk_123",
-  "complete": true,
-  "events": [
-    {
-      "timestamp": "2008-11-09T20:35:25Z",
-      "level": "INFO",
-      "component": "dfs.DataNode",
-      "message": "Receiving block blk_123",
-      "evidence_id": "source-42"
-    }
-  ]
-}
-```
+Send JSON and assert `complete: true`. Schema `"1"` accepts the original ordered event representation with offset-bearing timestamps, severity, component, raw message, and an optional caller evidence ID. Schema `"2"` accepts eligible-event totals, canonical template and severity frequencies, timestamp bounds, and explicit parser and normalization versions. Both run through the frozen bundle. See [request and response examples](docs/investigation_api.md#structured-prediction).
 
-Illustrative response values show the JSON shape. A successful response includes all listed fields.
+Offset-bearing timestamps are converted to UTC before comparisons and aggregation. Schema `"2"` also accepts two naive timestamps and preserves their source wall time. It rejects a mixed pair. The response returns the score, exact threshold, label, model and schema identities, unknown-template coverage, score semantics, and limitations. It creates no upload or evidence records.
 
-```json
-{
-  "schema_version": "1",
-  "session_id": "blk_123",
-  "model_version": "example-model",
-  "feature_schema_version": "1",
-  "score": 0.73,
-  "score_kind": "anomaly_score",
-  "threshold": 0.65,
-  "label": "anomalous"
-}
-```
+Larger scores mean more anomalous. A score at or above the threshold yields `anomalous`, with lower scores yielding `normal`. All current scores are uncalibrated. Compare scores only within the same bundle.
 
-Scores and thresholds are finite numbers in the active model's score space. Larger values mean more anomalous and a score at or above the threshold yields `anomalous`, otherwise `normal`. `anomaly_score` has a model-specific scale. A `calibrated_probability` kind requires validated calibration and a scale of [0, 1]. Clients should compare scores within one model version.
+## Evaluation
 
-`/api/v1` identifies the HTTP contract. `schema_version` identifies the structured prediction payload. `feature_schema_version` identifies the feature definitions and column order. `model_version` identifies immutable model, fitted preprocessing, score semantics, and threshold. An unsupported payload schema receives `422`. A model bundle with incompatible feature metadata is unavailable for scoring.
+`GET /api/v1/evaluation` exposes published validation and test performance, class support, confusion counts, and methodology limitations. Startup loads optional comparisons from the release whose evaluation identity is pinned by the active bundle. `comparisons_status` is `available`, `unavailable`, or `invalid`. The last two return null comparisons and retain the primary metrics. Undefined subgroup metrics are null. Benchmark metrics are separate from upload diagnostics. Local and global attribution summaries remain planned.
 
 ## Limits and errors
 
-The default local upload limit is 25 MiB plus a separate 64 KiB multipart allowance, with physical-line, block, association, and storage limits. The planned structured request limit is 1 MiB and 5,000 events. Full HDFS dataset processing belongs to the offline pipeline. See the [analysis storage and limits guide](docs/analysis_storage.md).
+The default upload limit is 25 MiB plus a 64 KiB multipart allowance, with physical-line, block, association, and storage limits. Structured JSON defaults to 1 MiB and 5,000 eligible events. Raw preview defaults are 1 KiB per record and 64 KiB per page. See the [analysis storage guide](docs/analysis_storage.md) and [investigation limits](docs/investigation_api.md#limits-and-errors).
 
 API route errors use an envelope such as `{"error":{"code":"invalid_session","message":"Session must be complete","details":[]}}`. `details` is an array of field errors when available.
 
@@ -74,11 +51,11 @@ API route errors use an envelope such as `{"error":{"code":"invalid_session","me
 | `400` | Malformed JSON or multipart body. |
 | `404` | Analysis or session ID is unknown. |
 | `405` | HTTP method is unsupported for the route. |
-| `409` | Requested analysis results are unavailable during processing. |
+| `409` | Investigation requires a completed analysis. |
 | `413` | Byte or event limit exceeded. |
 | `415` | Unsupported media or file format. |
 | `422` | Invalid field, unsupported payload schema, incomplete session, or inconsistent block membership. |
 | `429` | All upload processing slots are busy. |
-| `500` | Unexpected service failure with a generic client message. |
+| `500` | Unexpected service failure or inconsistent evidence. |
 | `503` | A compatible model or its evaluation is unavailable for a route that requires it. |
 | `507` | Available storage, retention count, or SQLite index budget is exhausted. |

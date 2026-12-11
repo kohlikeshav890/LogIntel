@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from logintel.api.evaluation import EvaluationReport
 from logintel.api.schemas import ErrorResponse, HealthResponse, ModelMetadata
 from logintel.api.service import ModelService
 
@@ -25,3 +26,8 @@ async def health(request: Request, service: Annotated[ModelService, Depends(get_
 @router.get("/model")
 async def model(service: Annotated[ModelService, Depends(get_model_service)]) -> ModelMetadata:
     return service.metadata
+
+
+@router.get("/evaluation")
+async def evaluation(service: Annotated[ModelService, Depends(get_model_service)]) -> EvaluationReport:
+    return service.evaluation

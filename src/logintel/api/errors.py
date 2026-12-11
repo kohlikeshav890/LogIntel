@@ -14,6 +14,7 @@ HTTP_ERRORS = {
     400: ("malformed_request", "The request body is malformed"),
     404: ("not_found", "Resource not found"),
     405: ("method_not_allowed", "Method not allowed"),
+    413: ("request_too_large", "The request body exceeds the byte limit"),
     503: ("model_unavailable", "The verified model is unavailable"),
 }
 

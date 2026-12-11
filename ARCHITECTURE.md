@@ -8,7 +8,7 @@ LogIntel will run as a Python modular monolith with a separately built React cli
 | `features` | Verify session eligibility and split assignments, fit training-only vocabularies, and build versioned sparse features shared with in-memory inference. |
 | `training` | Verify train and validation features, fit CPU candidates, choose validation thresholds, and publish candidate artifacts and comparisons. |
 | `explainability` (planned) | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
-| `api` | Verify and retain the model at startup. Serve readiness, model metadata, multipart log analysis and persistent summaries. Detailed investigation routes are planned. |
+| `api` | Verify and retain the model at startup. Serve uploads, persistent summaries, session investigation, indexed log previews, structured prediction, and approved evaluation. |
 
 ## Offline training
 
@@ -33,25 +33,25 @@ The feature builder verifies that same split membership, fits template IDs on it
 
 Training verifies the raw source and session database once per run, then checks each requested split, ordered feature schema, and feature checksums. It opens train and validation matrices as CSR, and compares their row identities and targets against verified membership and stored labels. Test feature files are hashed for integrity without numerical loading. The candidate loop reuses matrices within each protocol and feature configuration. Fit, including sparse scaling and class weighting, uses training rows. Isolation Forest uses normal training rows. XGBoost converts its own inputs to dense float32 through the same ordered adapter for fit and scoring, with implicit CSR entries preserved as numeric zeros and scoring performed in bounded batches. Learned thresholds use validation F1, with Average Precision as the primary ranking metric. The primary chronological and secondary stratified protocols have distinct candidate identities and share the underlying HDFS population. See the [training and validation contract](docs/training.md) and [advanced experiments](docs/model_experiments.md).
 
-## Planned application inference
+## Application inference
 
 ```mermaid
 flowchart LR
-    A[React client] --> B[Versioned FastAPI API]
+    A[Planned React client] --> B[Versioned FastAPI API]
     S[Future Sentinel] -->|Structured sessions| B
     B --> C[Shared parsing and session validation]
     C --> D[Shared feature transform]
     E[Versioned artifact bundle] --> D
-    E --> F[Scoring and attributions]
+    E --> F[Schema-bound scoring]
     D --> F
     C -->|Source references| G[Investigation results]
     F --> G
     G --> B
 ```
 
-Raw uploads use the same parser and session aggregation as training. They retain source byte offsets and line numbers and run eligible aggregates through the frozen feature schema and fitted model. Planned structured prediction will validate caller-supplied block grouping and adapt event fields to the same record representation.
+Raw uploads use the same parser and session aggregation as training. They retain source byte offsets and line numbers and run eligible aggregates through the frozen feature schema and fitted model. Structured prediction validates complete event lists or equivalent frequency aggregates and uses the same schema-bound scorer.
 
-Canonicalize offset-bearing timestamps to UTC before implementing structured prediction comparisons or aggregation. Uploaded HDFS wall times retain their unknown timezone. Multi-block records remain associated with every distinct block and update observed bounds. Only single-block records contribute to predictive aggregates.
+Structured requests canonicalize offset-bearing timestamps to UTC before comparisons or aggregation. Aggregate requests with two naive timestamps preserve their wall times, as do uploaded HDFS logs. Multi-block records remain associated with every distinct block and update observed bounds. Only single-block records contribute to predictive aggregates.
 
 ## Shared HDFS parsing
 
@@ -70,6 +70,8 @@ The final-plan command selects from the audited candidates without SQLite. It us
 The separate final evaluator verifies the frozen plan before loading test data. It shares held-out feature matrices by protocol and configuration and reconciles test labels against approved membership. The primary model loader takes only the local trusted bundle and its expected ID. It binds the original scaler and Logistic Regression model to validated HDFS session aggregation. See the [final evaluation](docs/final_evaluation.md) and [model bundle](docs/model_bundle.md).
 
 `logintel.api.main.create_app` constructs a FastAPI application with validated configuration. Its lifespan loads the verified detector and acquires exclusive ownership of the external analysis root for the running server. The upload route bounds concurrent multipart intake and runs file storage, parsing, SQLite writes and scoring in a worker thread. It publishes raw and indexed evidence under a generated ID and commits the completed catalog state last. Summary endpoints read the catalog across restarts. See the [backend guide](docs/backend.md) and [analysis storage guide](docs/analysis_storage.md).
+
+Investigation joins bounded SQLite pages with source prefixes read through one verified index and file handle per evidence page. Structured prediction and investigation run on worker threads. The evaluation route serves cached metadata projected from the verified bundle and the optional checksummed comparison JSON. The evaluation sidecars and benchmark dataset are unnecessary for serving. See the [investigation API guide](docs/investigation_api.md).
 
 ## Proposed EvidenceCore research
 

@@ -7,6 +7,8 @@ import os
 import re
 import shutil
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import gettempdir
@@ -24,6 +26,7 @@ from logintel.api.analysis_schemas import (
 )
 from logintel.api.config import Settings
 from logintel.api.errors import ApiError
+from logintel.api.evidence import EvidenceIndex, ReadStatistics
 from logintel.api.service import ModelService
 from logintel.ingestion.parser import PARSER_VERSION
 from logintel.ingestion.session_store import connect_store
@@ -271,54 +274,31 @@ class AnalysisStore:
     def _evidence_source(self, analysis_id: str) -> tuple[sqlite3.Row, Path, Path]:
         directory = self._directory(analysis_id)
         row = self._lookup(analysis_id)
-        if row["status"] != "completed" or row["source_path"] != f"{analysis_id}/{SOURCE_NAME}":
+        if row["status"] != "completed":
+            raise ApiError(409, "analysis_not_completed", "Investigation requires a completed analysis")
+        if row["source_path"] != f"{analysis_id}/{SOURCE_NAME}":
             raise ValueError("Evidence requires an intact completed analysis")
         return row, _local_path(directory, SOURCE_NAME), _local_path(directory, INDEX_NAME)
 
-    def read_evidence(self, analysis_id: str, line_number: int) -> bytes:
-        """Read one indexed record, verifying identity and bounds without rehashing the source."""
+    @contextmanager
+    def open_evidence_index(self, analysis_id: str) -> Iterator[EvidenceIndex]:
+        """Bind read-only SQLite queries and source reads to the catalog identity."""
         row, source, index = self._evidence_source(analysis_id)
-        model = AnalysisModel.model_validate_json(row["model"])
+        summary = _summary(row)
         with connect_store(index, read_only=True) as connection:
-            identity = connection.execute("SELECT * FROM source_identity").fetchall()
+            identity = connection.execute("SELECT * FROM source_identity LIMIT 2").fetchall()
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             expected = (analysis_id, row["source_sha256"], row["source_bytes"], row["parser_version"],
-                        row["normalization_version"], model.bundle_id, model.feature_schema_id, model.threshold)
+                        row["normalization_version"], summary.model.bundle_id, summary.model.feature_schema_id,
+                        summary.model.threshold)
             if version != INDEX_VERSION or len(identity) != 1 or tuple(identity[0]) != expected:
                 raise ValueError("Evidence index identity differs from the analysis")
-            span = connection.execute(
-                """SELECT current.byte_offset, current.raw_length,
-                          previous.byte_offset + previous.raw_length, following.byte_offset
-                   FROM events current
-                   LEFT JOIN events previous ON previous.line_number = current.line_number - 1
-                   LEFT JOIN events following ON following.line_number = current.line_number + 1
-                   WHERE current.line_number = ?""", (line_number,),
-            ).fetchone()
-        if span is None:
-            raise ValueError("Physical record is absent from the evidence index")
-        offset, length, previous_end, following_offset = span
-        size = row["source_bytes"]
-        if offset < 0 or length < 1 or offset + length > size:
-            raise ValueError("Evidence range is outside the source")
-        if offset != (0 if line_number == 1 else previous_end) or offset + length != (
-            size if following_offset is None else following_offset
-        ):
-            raise ValueError("Evidence range does not align with adjacent indexed records")
-        with source.open("rb") as stream:
-            before = os.fstat(stream.fileno())
-            if (before.st_size, before.st_mtime_ns) != (size, row["source_mtime_ns"]):
-                raise ValueError("Source size or modification time differs from the analysis")
-            if offset:
-                stream.seek(offset - 1)
-                if stream.read(1) != b"\n":
-                    raise ValueError("Evidence range does not start at a physical line boundary")
-            raw = stream.read(length)
-            after = os.fstat(stream.fileno())
-            if (len(raw) != length or raw.find(b"\n", 0, len(raw) - 1) != -1
-                    or (offset + length < size and not raw.endswith(b"\n"))
-                    or (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns)):
-                raise ValueError("Evidence range is truncated, changed or crosses a physical line boundary")
-        return raw
+            yield EvidenceIndex(connection, source, row["source_bytes"], row["source_mtime_ns"], summary)
+
+    def read_evidence(self, analysis_id: str, line_number: int) -> bytes:
+        """Read one intact indexed record without rehashing the source."""
+        with self.open_evidence_index(analysis_id) as index, index.open_source() as stream:
+            return index.read_range(stream, index.span(line_number), ReadStatistics())
 
     def verify_source(self, analysis_id: str) -> None:
         """Explicit whole-source integrity check for inspection or a future retrieval session."""

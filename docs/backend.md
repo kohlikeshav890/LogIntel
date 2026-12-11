@@ -1,6 +1,6 @@
 # Local FastAPI backend
 
-The backend serves readiness and public metadata for the frozen chronological balanced Logistic Regression Set A detector. It also accepts HDFS uploads and serves persistent analysis summaries. The ASGI factory is `logintel.api.main:create_app`. It accepts an explicit `Settings` object for tests and reads the environment by default.
+The backend serves readiness and public metadata for the frozen chronological balanced Logistic Regression Set A detector. It accepts HDFS uploads, serves persistent investigation results, scores structured sessions, and publishes approved benchmark summaries. The ASGI factory is `logintel.api.main:create_app`. It accepts an explicit `Settings` object for tests and reads the environment by default.
 
 ## Install and run
 
@@ -44,7 +44,7 @@ Set variables in the shell that starts the server. The checked-in [example](../.
 | `LOGINTEL_HOST` | `127.0.0.1` | Python launcher bind IP. |
 | `LOGINTEL_PORT` | `8000` | Python launcher bind port from 1 to 65535. |
 
-Upload limits and persistent storage settings are documented in the [analysis guide](analysis_storage.md#configuration).
+Upload and storage settings are documented in the [analysis guide](analysis_storage.md#configuration). Evidence, prediction, and optional evaluation settings are recorded in the [investigation guide](investigation_api.md#limits-and-errors).
 
 ## Startup and trust
 
@@ -63,6 +63,11 @@ Use bundles from a trusted local release and keep their directory under trusted 
 | `POST /api/v1/analyses` | `202` with the completed analysis ID and status URL. |
 | `GET /api/v1/analyses` | `200` with paginated saved analysis summaries. |
 | `GET /api/v1/analyses/{analysis_id}` | `200` with status, model provenance and available diagnostics. |
+| `GET /api/v1/analyses/{analysis_id}/sessions` | `200` with filtered, sorted, paginated session summaries. |
+| `GET /api/v1/analyses/{analysis_id}/sessions/{session_id}` | `200` with stored prediction, observed bounds, frequency counts, and evidence references. |
+| `GET /api/v1/analyses/{analysis_id}/logs` | `200` with bounded indexed raw-log previews and source metadata. |
+| `POST /api/v1/predict` | `200` with a schema-bound structured prediction. |
+| `GET /api/v1/evaluation` | `200` with primary benchmark metrics and optional verified comparisons. |
 | `GET /docs` | Interactive Swagger UI. |
 | `GET /openapi.json` | Machine-readable API schema, including response models. |
 | `GET /redoc` | Alternate API documentation. |
@@ -130,6 +135,7 @@ Observed `GET /api/v1/model` response
 & $python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: -e '.[backend-test,advanced]'
 & $python -m pytest tests/unit/test_api.py tests/unit/test_model_bundle.py --tb=short
 & $python -m pytest tests/unit/test_analysis_api.py --tb=short
+& $python -m pytest tests/unit/test_investigation_api.py --tb=short
 & $python -m pytest --tb=short
 & $python -m ruff check .
 & $python -m pip check
@@ -147,6 +153,6 @@ Invoke-RestMethod 'http://127.0.0.1:8000/openapi.json'
 
 ## Analysis and investigation
 
-Task 4.2 brings uploaded HDFS logs through the shared parser, session aggregation and eligibility checks, then passes eligible `SessionAggregate` values to the loaded bundle's schema-bound scorer. Stored evidence keeps raw byte ranges and block associations. Task 4.3 will expose detailed session investigation, raw evidence, and structured prediction. The browser client is planned separately. See the [analysis and evidence storage guide](analysis_storage.md).
+Uploads pass through the shared parser, session aggregation, and eligibility checks before scoring with the loaded bundle. Task 4.3 query endpoints read the persisted sessions and indexed records. Structured predictions pass validated aggregates through the same frozen scorer. Generation of signed attribution views and the React client remain planned. See the [analysis storage guide](analysis_storage.md) and [frontend handoff](investigation_api.md).
 
 An investigation service is the future integration point for EvidenceCore. It can reuse the loaded bundle, ordered feature schema, fitted preprocessing, and signed logit contributions without retraining. A future decision certificate would establish consistency with the frozen model. Causal claims require separate evidence. See the [contribution semantics](model_bundle.md#signed-logit-reconstruction).
