@@ -67,6 +67,12 @@ A training candidate records a stable configuration and feature-bound experiment
 
 The final-plan command selects from the audited candidates without SQLite. It uses pinned artifact hashes and validation-only numerical reads. Public inference requires the bound feature schema, the shared session transformer, and count and range validation before the estimator interface. See the [frozen evaluation plan](docs/final_evaluation_plan.md).
 
+The separate final evaluator verifies the frozen plan before loading test data. It shares held-out feature matrices by protocol and configuration and reconciles test labels against approved membership. The primary model loader takes only the local trusted bundle and its expected ID. It binds the original scaler and Logistic Regression model to validated HDFS session aggregation. FastAPI integration follows in Task 4.1. See the [final evaluation](docs/final_evaluation.md) and [model bundle](docs/model_bundle.md).
+
+## Proposed EvidenceCore research
+
+Reserve EvidenceCore for decision-certified adaptive retrieval of raw-log evidence. The current bundle preserves the ordered features, real float32 scaler transform, signed coefficients, intercept, and exact threshold for future verification. Byte-offset indexing, adaptive retrieval, omitted-contribution bounds, and certificates require prior-art investigation, mathematical verification, and measured retrieval I/O or processing improvements. Novelty and patent eligibility remain unestablished.
+
 ## Memory and integration
 
 Process input line by line and batch transforms. The SQLite intermediate store groups eligible events by block across the full source, with partial scopes identified in metadata. Use sparse event-count features where supported, bound batch sizes and concurrent uploads, and profile CPU time and peak memory on the target laptop.

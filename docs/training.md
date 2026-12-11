@@ -1,6 +1,6 @@
 # Offline baseline training
 
-Task 3.1 compares four Set A candidates on the complete approved training and validation partitions for each evaluation protocol. Chronological evaluation is primary. Stratified evaluation is a separate secondary benchmark. The comparison tables report validation performance. Training diagnostics are recorded in each candidate report. Task 3.3A froze the validation-selected detectors and references in the [final evaluation plan](final_evaluation_plan.md). Test scoring remains deferred.
+Task 3.1 compares four Set A candidates on the complete approved training and validation partitions for each evaluation protocol. Chronological evaluation is primary. Stratified evaluation is a separate secondary benchmark. The comparison tables report validation performance. Training diagnostics are recorded in each candidate report. Task 3.3A froze the validation-selected detectors and references in the [final evaluation plan](final_evaluation_plan.md). The authorized [final test reports](final_evaluation.md) are separate artifacts.
 
 ## Verification and fitting
 

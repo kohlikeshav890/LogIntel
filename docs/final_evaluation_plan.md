@@ -1,6 +1,6 @@
 # Task 3.3A · Frozen final evaluation plan
 
-Task 3.2R returned **pass with required fixes** for audited commit `634f534c96f8b148f4ba6f765fb0a575896f7c42`. The accepted run inventories cover 34 original candidates. The audit found no confirmed fitted-data leakage or corrupt candidate. Task 3.3A froze a validation-selected detector and three fixed references per protocol. Test evaluation and deployable model bundles require separate approval for Task 3.3B.
+Task 3.2R returned **pass with required fixes** for audited commit `634f534c96f8b148f4ba6f765fb0a575896f7c42`. The accepted run inventories cover 34 original candidates. The audit found no confirmed fitted-data leakage or corrupt candidate. Task 3.3A froze a validation-selected detector and three fixed references per protocol. The separately authorized [Task 3.3B evaluation](final_evaluation.md) used the original plan and candidate artifacts.
 
 | Item | Frozen value |
 | --- | --- |

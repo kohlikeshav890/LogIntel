@@ -82,7 +82,7 @@ The builder reuses the verified session database and approved memberships. It fi
 .\.venv\Scripts\python.exe -m logintel.training.train_cli --protocol both --configuration A --model all
 ```
 
-This runs the always-normal dummy, normal-only rarity, and two Logistic Regression candidates for each protocol, using the approved feature files. The chronological benchmark is primary and the stratified benchmark is reported separately. Average Precision is the primary ranking metric. Learned decision thresholds maximize validation F1 under the documented tie rules. All benchmark comparisons use validation. Test scoring and final selection are deferred. See the [training guide and measured results](docs/training.md).
+This runs the always-normal dummy, normal-only rarity, and two Logistic Regression candidates for each protocol, using the approved feature files. Chronological is primary. Average Precision is the ranking metric. Learned decision thresholds maximize validation F1 under the documented tie rules. This training command reports validation comparisons. See the [training guide and measured results](docs/training.md).
 
 ## Run advanced training and validation comparison
 
@@ -95,6 +95,10 @@ $data = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
 ```
 
 The suite fits Isolation Forest, Random Forest, and XGBoost on Sets A, B, and C and extends Logistic Regression to Sets B and C. It verifies and reuses completed suite candidates. The comparison combines their validation results with the verified Set A baselines. See [model configurations, measured results, and inspection commands](docs/model_experiments.md).
+
+## Final evaluation and primary model
+
+Task 3.3B evaluates the eight approved comparisons from the immutable plan. The evaluator requires the pinned plan ID and explicit authorization. Completed results support read-only inspection. The primary model bundle contains the original chronological balanced Logistic Regression Set A model and supports local schema-bound scoring. See the [final evaluation](docs/final_evaluation.md) and [bundle loading guide](docs/model_bundle.md).
 
 ## Planned architecture
 

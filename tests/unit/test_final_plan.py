@@ -11,13 +11,15 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 from scipy.sparse import csr_matrix
+from sklearn.pipeline import Pipeline
 
 from logintel.features import feature_store
 from logintel.features.schema import FeatureSchema, Template, Vocabulary, json_identity
 from logintel.ingestion.dataset import DatasetError
-from logintel.training import experiment, final_plan, selection
+from logintel.training import experiment, final_evaluate, final_plan, selection
 from logintel.training.baselines import AlwaysNormal
 from logintel.training.data import verified_training_data
+from logintel.training.estimators import AnomalyEstimator
 from logintel.training.thresholds import decisions
 
 
@@ -183,3 +185,80 @@ def test_failed_plan_publication_leaves_no_destination(tmp_path, monkeypatch):
         final_plan.publish_plan(destination, {"schema_version": 1})
     assert not destination.exists()
     assert not list(tmp_path.glob(".evaluation-stage-*"))
+
+
+def test_final_test_refuses_unauthorized_or_wrong_id_before_any_read(tmp_path, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("Artifact access before explicit authorization")
+
+    monkeypatch.setattr(final_evaluate, "inspect_plan", forbidden)
+    monkeypatch.setattr(final_evaluate, "connect_store", forbidden)
+    monkeypatch.setattr(final_evaluate, "_test_matrix", forbidden)
+    for authorized, expected in ((True, "wrong"), (False, final_evaluate.APPROVED_PLAN_ID)):
+        with pytest.raises(DatasetError, match="authorization"):
+            final_evaluate.run_evaluation(tmp_path, tmp_path, expected, tmp_path / "absent", authorized=authorized)
+
+    monkeypatch.setattr(final_evaluate, "_checkpoint", lambda: "committed")
+    with monkeypatch.context() as patch:
+        patch.setattr(final_evaluate, "inspect_plan", final_plan.inspect_plan)
+        with pytest.raises(FileNotFoundError):
+            final_evaluate.run_evaluation(tmp_path, tmp_path, final_evaluate.APPROVED_PLAN_ID,
+                                          tmp_path / "absent", authorized=True)
+    assert not (tmp_path / "absent").exists()
+
+
+@pytest.mark.filterwarnings("ignore:max_samples.*:UserWarning")
+def test_final_evaluation_reuses_frozen_candidates_without_refit(audited_fixture, tmp_path, monkeypatch):
+    root = audited_fixture
+    database = root / "HDFS_v1/sessionization/sessions_v1_full.sqlite3"
+    database.parent.mkdir()
+    shutil.copyfile(root / "sessions.sqlite3", database)
+    plan = final_plan.build_plan(root, {"git_head": "synthetic"}, {"python": "synthetic"})
+    plan_dir = tmp_path / "frozen"
+    final_plan.publish_plan(plan_dir, plan)
+    monkeypatch.setattr(final_evaluate, "APPROVED_PLAN_ID", plan["plan_id"])
+    monkeypatch.setattr(final_evaluate, "_checkpoint", lambda: "committed")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Final evaluation must never refit or rerank")
+
+    monkeypatch.setattr(final_plan, "rank_candidates", forbidden)
+    monkeypatch.setattr(AnomalyEstimator, "fit", forbidden)
+    monkeypatch.setattr(Pipeline, "fit", forbidden)
+    destination = tmp_path / "results"
+    manifest = final_evaluate.run_evaluation(root, plan_dir, plan["plan_id"], destination, authorized=True)
+    _, results = final_evaluate.inspect_evaluation(destination, plan["plan_id"])
+    for protocol, group in plan["protocols"].items():
+        records = results["protocols"][protocol]
+        comparisons = list(final_evaluate.frozen_comparisons(group))
+        assert len(records) == len(comparisons)
+        for item, (candidate, roles) in zip(records, comparisons, strict=True):
+            assert item["decision_policy"] == candidate["decision_policy"]
+            assert item["roles"] == roles and item["experiment_id"] == candidate["experiment_id"]
+            assert sum(item["test"][name] for name in ("tp", "tn", "fp", "fn")) == item["test"]["rows"]
+            assert sum(row["anomalies"] for row in item["subgroups"].values()) == item["test"]["anomalies"]
+            if candidate["model_id"] == "dummy_normal":
+                assert item["test"]["tp"] == item["test"]["fp"] == 0
+        feature = group["feature_sets"]["A"]
+        files = root / "HDFS_v1/features" / protocol
+        targets = np.load(files / "shared/y_test.npy", allow_pickle=False)
+        rows = (files / "shared/rows_test.txt").read_bytes()
+        with pytest.raises(DatasetError, match="membership"):
+            final_evaluate._test_matrix(files, feature, protocol, group["split_id"], rows[::-1], targets, 0, None)
+        with pytest.raises(DatasetError, match="source labels"):
+            final_evaluate._test_matrix(files, feature, protocol, group["split_id"], rows, 1 - targets, 0, None)
+        wrong_protocol = "stratified_v1" if protocol == "chronological_v1" else "chronological_v1"
+        with pytest.raises(ValueError, match="incompatible"):
+            final_evaluate._test_matrix(files, feature, wrong_protocol, group["split_id"], rows, targets, 0, None)
+    repeated = final_evaluate.run_evaluation(root, plan_dir, plan["plan_id"], tmp_path / "repeat", authorized=True)
+    assert repeated["evaluation_id"] == manifest["evaluation_id"]
+    with pytest.raises(FileExistsError):
+        final_evaluate.run_evaluation(root, plan_dir, plan["plan_id"], destination, authorized=True)
+
+
+def test_final_artifact_stage_cleans_up_on_failure(tmp_path):
+    destination = tmp_path / "failed"
+    with pytest.raises(OSError, match="aborted"), final_evaluate.staged_directory(destination) as stage:
+        (stage / "partial.json").write_text("{}", encoding="utf-8")
+        raise OSError("aborted")
+    assert not destination.exists() and not list(tmp_path.glob(".final-stage-*"))

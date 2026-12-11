@@ -117,7 +117,8 @@ def _verify_reload(root: Path, candidates: list[dict], contexts: dict, scores: d
         del X
 
 
-def _protocol_plan(root: Path, split: dict, approved_rows: bytes, originals: dict, audited: dict) -> dict:
+def _protocol_plan(root: Path, split: dict, approved_rows: bytes, originals: dict, audited: dict,
+                   frozen_protocol: dict | None = None) -> dict:
     protocol = PROTOCOL_VERSIONS[split["protocol"]]
     records = []
     contexts = {}
@@ -154,19 +155,30 @@ def _protocol_plan(root: Path, split: dict, approved_rows: bytes, originals: dic
             records.append(row)
             scores[row["experiment_id"]] = values
 
-    ranked = rank_candidates(records, contexts["A"][3], scores)
+    if frozen_protocol is not None:
+        indexed_records = {row["experiment_id"]: row for row in records}
+        ranked = frozen_protocol["candidates_in_rank_order"]
+        recorded = {row["experiment_id"]: {key: value for key, value in row.items() if key != "exact_average_precision"}
+                    for row in ranked}
+        if len(ranked) != len(records) or recorded != indexed_records:
+            raise DatasetError("Frozen candidate inventory differs from verified validation artifacts")
+    else:
+        ranked = rank_candidates(records, contexts["A"][3], scores)
     indexed = {(row["model_id"], row["feature_configuration"]): row for row in ranked}
     roles = [(ranked[0], "principal_detector"), *((indexed[(name, "A")], name) for name in REFERENCES)]
     frozen = {}
     for candidate, role in roles:
         frozen.setdefault(candidate["experiment_id"], []).append(role)
+    result = {"split_id": split["split_id"], "membership_sha256": split["membership_sha256"], "feature_sets": features,
+              "candidates_in_rank_order": ranked,
+              "test_comparisons": [{"experiment_id": key, "roles": value} for key, value in frozen.items()]}
+    if frozen_protocol is not None and result != frozen_protocol:
+        raise DatasetError("Frozen evaluation protocol differs from verified artifacts or roles")
     _verify_reload(root, [row for row in ranked if row["experiment_id"] in frozen], contexts, scores)
-    return {"split_id": split["split_id"], "membership_sha256": split["membership_sha256"], "feature_sets": features,
-            "candidates_in_rank_order": ranked,
-            "test_comparisons": [{"experiment_id": key, "roles": value} for key, value in frozen.items()]}
+    return result
 
 
-def build_plan(root: Path, implementation: dict, runtime: dict) -> dict:
+def _verified_protocols(root: Path, frozen: dict | None = None) -> tuple[dict, dict, dict]:
     originals, audited = audited_inventory(root)
     protocols = {}
     chronological_test: set[str] = set()
@@ -178,7 +190,16 @@ def build_plan(root: Path, implementation: dict, runtime: dict) -> dict:
         source = split["source_identity"]
         if protocol == "chronological":
             excluded = split["statistics"]["partitions"]["excluded"]["sessions"]
-        protocols[PROTOCOL_VERSIONS[protocol]] = _protocol_plan(root, split, rows, originals, audited)
+        name = PROTOCOL_VERSIONS[protocol]
+        protocols[name] = _protocol_plan(root, split, rows, originals, audited, None if frozen is None else frozen[name])
+    membership_overlap = {"chronological_test_in_stratified_train": overlap["train"],
+                          "chronological_test_in_stratified_validation": overlap["validation"],
+                          "chronological_excluded": excluded}
+    return protocols, source, membership_overlap
+
+
+def build_plan(root: Path, implementation: dict, runtime: dict) -> dict:
+    protocols, source, membership_overlap = _verified_protocols(root)
     plan = {
         "schema_version": PLAN_VERSION, "audited_source_revision": AUDITED_REVISION, "implementation": implementation,
         "runtime": runtime, "source_identity": source, "audited_inventory_sha256": AUDITED_INVENTORIES,
@@ -193,9 +214,7 @@ def build_plan(root: Path, implementation: dict, runtime: dict) -> dict:
                         "required_metrics": ["rows", "normals", "anomalies", "prevalence", *MEASURES, "tp", "tn", "fp", "fn"],
                         "subgroups": ("Use verified pre-vocabulary training-pattern flags. Report support and unavailable "
                                       "metrics with the same frozen decision.")},
-        "membership_overlap": {"chronological_test_in_stratified_train": overlap["train"],
-                               "chronological_test_in_stratified_validation": overlap["validation"],
-                               "chronological_excluded": excluded},
+        "membership_overlap": membership_overlap,
         "limitations": LIMITATIONS, "required_serving_gates": SERVING_GATES, "test_scoring_has_occurred": False,
     }
     # JSON round-trip normalizes tuples as lists and guarantees a canonical, portable payload.
@@ -258,7 +277,10 @@ def inspect_plan(root: Path, directory: Path, expected_id: str | None = None) ->
         raise DatasetError("Frozen evaluation plan identity differs")
     if (directory / PLAN_MARKDOWN).read_bytes() != _summary(plan).encode("utf-8"):
         raise DatasetError("Frozen evaluation plan summary differs")
-    if build_plan(root, plan["implementation"], plan["runtime"]) != plan:
+    protocols, source, overlap = _verified_protocols(root, plan["protocols"])
+    if (protocols != plan["protocols"] or source != plan["source_identity"] or overlap != plan["membership_overlap"]
+            or plan["audited_inventory_sha256"] != AUDITED_INVENTORIES
+            or plan["audited_source_revision"] != AUDITED_REVISION or plan["test_scoring_has_occurred"] is not False):
         raise DatasetError("Frozen evaluation plan differs from the verified validation decisions and artifacts")
     return plan
 

@@ -157,3 +157,19 @@ Task 3.2R passed with required fixes on `634f534c96f8b148f4ba6f765fb0a575896f7c4
 Training and full-store recertification remain available as separate historical operations. Task 3.3A kept the original fitted candidate artifacts and thresholds. Test scoring remains deferred.
 
 **Next gate · Task 3.3B — Final Test Evaluation and Deployable Model Bundle, subject to separate approval.**
+
+## 11 December 2026 · Task 3.3B complete · Held-out evaluation and primary bundle
+
+Verified the committed Task 3.3A checkpoint `f3f9ddf2e51826422939863a1473eaf5bb94c5f9` and the pinned plan `6ed3cdb210da003e723624187ab69c59c218fd51f9e3657d71b21f5a3136cd3a`. The holdout-isolated gate verified all 34 candidate records and exact validation score and decision parity for the eight frozen comparisons. Inspection uses the recorded order without reranking. Added a separate final evaluator and a schema-bound primary bundle loader for future application integration.
+
+### Verification
+
+- Ran `python -m pytest --tb=short` with the existing virtual environment. All 182 tests passed, including the original 175. Ruff, `python -m pip check`, `git diff --check`, and Git ignore checks passed.
+- Ran `python -m logintel.training.final_evaluate --data-dir <external-root> --expected-plan-id <frozen-id> --authorize-final-test --output <external-evaluation-dir>`. All eight comparisons published in `HDFS_v1/evaluations/task-3.3b` with evaluation ID `91003d8a80edac22753043001c1f9927b538446ddf56654c23216a5bd414647a`. The run took 29.940 s through readback verification and used 14,387,549 bytes. The source label checks queried only the approved test memberships. Independently recalculated AP, ROC-AUC, operating metrics, confusion counts, and all subgroup metrics from the saved arrays.
+- The chronological principal scored 115,018 test sessions with AP 0.998948 and F1 0.997314. It detected 1,671 of 1,680 anomalies with zero false positives. The stratified principal scored 115,011 sessions with AP 0.999834 and F1 0.998218. The [final evaluation guide](docs/final_evaluation.md) records the eight comparisons, exact confusion counts, validation changes, subgroup support, and primary error diagnostics.
+- Ran `python -m logintel.training.export_bundle --data-dir <external-root> --evaluation <external-evaluation-dir> --expected-plan-id <frozen-id> --authorize-final-test --output <external-bundle-dir>`. Published bundle `48b0ee91acbeaed7acf3702a8f082d9a15408bf52e857e54d1b78fa11ec61017` at `HDFS_v1/model_bundles/logintel_primary_v1`. Export and verification took 12.811 s. The bundle uses 61,475 bytes and copies the original fitted pipeline. All 51,065 validation and 115,018 test scores and decisions matched exactly. Single-row and batch scores matched on five probe rows per partition, including the threshold-nearest rows. Signed logit reconstruction from actual float32 scaled values had zero observed error on both partitions. After 20 warm-ups and 250 timed calls, the prepared-row model-only median was 469.50 µs and p95 was 853.90 µs. See the [bundle guide](docs/model_bundle.md).
+- Both artifact inspection CLIs passed. Rehashed the 120 input inventory files and verified all 34 original candidate directories and both original plan files against their previous checksums. No benchmark candidate was fit or selected again. Deployment and API work remain future steps.
+
+EvidenceCore is reserved for future research and requires prior-art investigation, mathematical verification, and measured improvements. Complete-session HDFS scope, repeated patterns, cross-protocol overlap, label-rule uncertainty, and lack of calibration remain limitations.
+
+**Next task · Task 4.1 — FastAPI Foundation and Model Loading.**

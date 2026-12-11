@@ -32,6 +32,12 @@ HDFS_v1/
 .experiment-stage-*/
 .comparison-stage-*/
 .evaluation-stage-*/
+.final-stage-*/
+final_evaluation.json
+test_results.json
+model_bundle.json
+linear_parameters.json
+**/logintel_primary_v1/
 **/feature_set_[abc]/dummy_normal/
 **/feature_set_[abc]/statistical_rarity/
 **/feature_set_[abc]/logistic_unweighted/
