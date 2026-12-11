@@ -173,3 +173,18 @@ Verified the committed Task 3.3A checkpoint `f3f9ddf2e51826422939863a1473eaf5bb9
 EvidenceCore is reserved for future research and requires prior-art investigation, mathematical verification, and measured improvements. Complete-session HDFS scope, repeated patterns, cross-protocol overlap, label-rule uncertainty, and lack of calibration remain limitations.
 
 **Next task · Task 4.1 — FastAPI Foundation and Model Loading.**
+
+## 11 December 2026 · Task 4.1 complete · FastAPI foundation and verified model loading
+
+Added the validated FastAPI factory, lifespan-managed model service, readiness and metadata routes, sanitized error responses, explicit CORS, loopback launcher, and API tests. The model service reuses the trusted bundle loader and retains the schema-bound scoring interface for the planned upload and investigation paths. The [backend guide](docs/backend.md) records the configuration, installed versions, exact HTTP response values, and local commands.
+
+### Verification
+
+- Installed `.[backend-test]` into the existing Python 3.12.14 virtual environment with `python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: -e '.[backend-test]'`. The sandboxed attempt could not resolve PyPI. The scoped network retry succeeded. The final environment used FastAPI 0.166.0, Starlette 1.10.0, Pydantic 2.14.4, Uvicorn 0.56.0, and HTTPX2 2.18.1 with the original pinned numerical packages. An ingestion check imported the dataset and parser with optional web and numerical imports blocked and confirmed there are no unconditional package requirements.
+- Ran `python -m pytest --tb=short` in the project environment. All 202 tests passed in 76.20 s, including the original 182 and 20 API cases, with zero skips and warnings. `python -m ruff check .`, `python -m pip check`, and `git diff --check` passed. Generated directories and model artifacts remain ignored.
+- Started `python -m logintel.api` against the original pinned local bundle on `127.0.0.1:8000`. Readiness, metadata, Swagger UI, and OpenAPI returned HTTP 200. A separate process started from an isolated data root containing an exact copy of the four bundle files and passed the same requests. Time from process launch to first successful HTTP health request was 4.350 s for the original and 4.331 s for the copy. Lifespan verification took 0.025 s and 0.026 s respectively. Each measurement is one observed launch. Both temporary servers shut down cleanly.
+- Both servers reported bundle `48b0ee91acbeaed7acf3702a8f082d9a15408bf52e857e54d1b78fa11ec61017`, 85 columns, 84 known templates, and threshold `0.9978576646369541` at full precision. The HTTP summaries matched the bundle fields under final evaluation `91003d8a80edac22753043001c1f9927b538446ddf56654c23216a5bd414647a`. Test AP was 0.9989480686754402 with 1,671 TP, 113,338 TN, zero FP, and nine FN. This verification read the published metadata without rerunning the benchmark. All four original bundle file hashes matched before and after the checks.
+
+Task 4.1 has no remaining verification blocker. The published bundle requires its recorded runtime, and standalone Python 3.11 serving remains unverified locally.
+
+**Next task · Task 4.2 — Log Upload, Session Analysis and Evidence-Ready Storage.**

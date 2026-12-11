@@ -2,11 +2,35 @@
 
 import hashlib
 import json
+from collections import Counter
+from datetime import datetime
 
+import joblib
+import numpy as np
 import pytest
 
 from logintel.features import split_cli, splitting
+from logintel.features.extraction import FeatureInput, transform_sessions
+from logintel.features.schema import (
+    TARGET_LABELS,
+    FeatureSchema,
+    Template,
+    Vocabulary,
+    json_identity,
+)
 from logintel.ingestion import dataset, sessionize
+from logintel.ingestion.sessions import SessionAggregate
+from logintel.model_bundle import (
+    BUNDLE_MANIFEST,
+    LINEAR_FILE,
+    MODEL_FILE,
+    SCHEMA_FILE,
+    linear_parameters,
+    runtime_versions,
+)
+from logintel.training.estimators import LogisticAnomaly
+from logintel.training.final_evaluate import file_inventory, write_json
+from logintel.training.metrics import evaluate
 
 
 @pytest.fixture
@@ -37,3 +61,55 @@ def source(tmp_path):
     sessionize.build_database(root, database, report, batch_size=3)
     split_cli.build_splits(root, database, report, splits, splitting.PROTOCOLS, 42)
     return root, database, report, splits
+
+
+def _session(block, counts):
+    total = sum(counts.values())
+    timestamp = datetime(2026, 12, 11)
+    return SessionAggregate(block, timestamp, timestamp, 1, total, total, Counter(counts), Counter(INFO=total))
+
+
+@pytest.fixture
+def bundle_fixture(tmp_path):
+    directory = tmp_path / "bundle"
+    directory.mkdir()
+    schema = FeatureSchema(Vocabulary((Template("a" * 64), Template("b" * 64))), "chronological", "c" * 64, "A")
+    rows = [_session("blk_1", {"a" * 64: 3}), _session("blk_2", {"a" * 64: 2, "d" * 64: 1}),
+            _session("blk_3", {"b" * 64: 5}), _session("blk_4", {"b" * 64: 4})]
+    X = transform_sessions((FeatureInput.from_aggregate(row) for row in rows), schema)
+    targets = np.array([0, 0, 1, 1], dtype=np.uint8)
+    model = LogisticAnomaly("balanced").fit(X, targets)
+    scores = model.score_anomaly(X)
+    boundary = float(scores[3])
+    joblib.dump(model, directory / MODEL_FILE)
+    write_json(directory / SCHEMA_FILE, schema.document())
+    write_json(directory / LINEAR_FILE, linear_parameters(model, schema))
+    estimator, preprocessing = model.parameters()
+    summary = evaluate(targets, scores, boundary)
+    identity = {
+        "schema_version": 1,
+        "name": "synthetic_primary",
+        "experiment_id": "e" * 64,
+        "class_mapping": dict(TARGET_LABELS),
+        "runtime": runtime_versions(),
+        "provenance": {"split_id": schema.split_id, "feature_schema_id": schema.document()["schema_id"]},
+        "decision_policy": {"kind": "score_gte", "threshold": boundary},
+        "configuration": {
+            "evaluation_protocol": "chronological_v1",
+            "feature_configuration": "A",
+            "model_id": "logistic_balanced",
+            "estimator_parameters": estimator,
+            "preprocessing_parameters": preprocessing,
+        },
+        "plan_id": "f" * 64,
+        "evaluation_id": "1" * 64,
+        "validation": summary,
+        "test": summary,
+        "score_kind": "uncalibrated_classifier_probability",
+        "score_orientation": "higher_is_more_anomalous",
+        "limitations": ["Synthetic evaluation only."],
+        "files": file_inventory(directory),
+    }
+    manifest = {"identity": identity, "bundle_id": json_identity(identity), "verification_status": "verified"}
+    write_json(directory / BUNDLE_MANIFEST, manifest)
+    return directory, manifest, rows, X, model

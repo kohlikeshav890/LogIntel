@@ -7,8 +7,8 @@ LogIntel will run as a Python modular monolith with a separately built React cli
 | `ingestion` | Parse HDFS headers, normalize variable values, group records by block, track coverage, and preserve source references. |
 | `features` | Verify session eligibility and split assignments, fit training-only vocabularies, and build versioned sparse features shared with in-memory inference. |
 | `training` | Verify train and validation features, fit CPU candidates, choose validation thresholds, and publish candidate artifacts and comparisons. |
-| `explainability` | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
-| `api` | Validate FastAPI requests, orchestrate analyses, and serialize models, results, and evidence. |
+| `explainability` (planned) | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
+| `api` | Verify and retain the model at startup, then serve readiness and public bundle metadata. Analysis and evidence routes are planned. |
 
 ## Offline training
 
@@ -33,7 +33,7 @@ The feature builder verifies that same split membership, fits template IDs on it
 
 Training verifies the raw source and session database once per run, then checks each requested split, ordered feature schema, and feature checksums. It opens train and validation matrices as CSR, and compares their row identities and targets against verified membership and stored labels. Test feature files are hashed for integrity without numerical loading. The candidate loop reuses matrices within each protocol and feature configuration. Fit, including sparse scaling and class weighting, uses training rows. Isolation Forest uses normal training rows. XGBoost converts its own inputs to dense float32 through the same ordered adapter for fit and scoring, with implicit CSR entries preserved as numeric zeros and scoring performed in bounded batches. Learned thresholds use validation F1, with Average Precision as the primary ranking metric. The primary chronological and secondary stratified protocols have distinct candidate identities and share the underlying HDFS population. See the [training and validation contract](docs/training.md) and [advanced experiments](docs/model_experiments.md).
 
-## Application inference
+## Planned application inference
 
 ```mermaid
 flowchart LR
@@ -63,15 +63,17 @@ Before serving, canonicalize offset-bearing structured timestamps to UTC before 
 
 ## Artifact compatibility and serving
 
-A training candidate records a stable configuration and feature-bound experiment identity, a unique execution ID, and the exact schema alongside fitted Joblib or native XGBoost UBJSON state. A new directory is published after checksum checks and validation score and decision parity on reload. Only trusted local runs are eligible for deserialization. The comparison command checks candidate provenance and recomputes metrics from aligned saved validation scores. Pattern flags are queried against the approved training-pattern index for subgroup analysis. Future serving bundles will add a frozen model decision, evaluation linkage, and explainer configuration, with a separate compatibility gate. API, payload schema, feature schema, and model versions evolve independently.
+A training candidate records a stable configuration and feature-bound experiment identity, a unique execution ID, and the exact schema alongside fitted Joblib or native XGBoost UBJSON state. A new directory is published after checksum checks and validation score and decision parity on reload. Only trusted local runs are eligible for deserialization. The comparison command checks candidate provenance and recomputes metrics from aligned saved validation scores. Pattern flags are queried against the approved training-pattern index for subgroup analysis. The primary serving bundle records the frozen model decision, evaluation linkage, and signed linear parameters. API, payload schema, feature schema, and model versions evolve independently.
 
 The final-plan command selects from the audited candidates without SQLite. It uses pinned artifact hashes and validation-only numerical reads. Public inference requires the bound feature schema, the shared session transformer, and count and range validation before the estimator interface. See the [frozen evaluation plan](docs/final_evaluation_plan.md).
 
-The separate final evaluator verifies the frozen plan before loading test data. It shares held-out feature matrices by protocol and configuration and reconciles test labels against approved membership. The primary model loader takes only the local trusted bundle and its expected ID. It binds the original scaler and Logistic Regression model to validated HDFS session aggregation. FastAPI integration follows in Task 4.1. See the [final evaluation](docs/final_evaluation.md) and [model bundle](docs/model_bundle.md).
+The separate final evaluator verifies the frozen plan before loading test data. It shares held-out feature matrices by protocol and configuration and reconciles test labels against approved membership. The primary model loader takes only the local trusted bundle and its expected ID. It binds the original scaler and Logistic Regression model to validated HDFS session aggregation. See the [final evaluation](docs/final_evaluation.md) and [model bundle](docs/model_bundle.md).
+
+`logintel.api.main.create_app` constructs a FastAPI application with validated configuration. Its lifespan calls the existing loader once per worker, validates the metadata response projection, and stores the model service on application state. Readiness and metadata routes read that state. Startup failure stops the worker, and shutdown clears the service reference. See the [backend guide](docs/backend.md).
 
 ## Proposed EvidenceCore research
 
-Reserve EvidenceCore for decision-certified adaptive retrieval of raw-log evidence. The current bundle preserves the ordered features, real float32 scaler transform, signed coefficients, intercept, and exact threshold for future verification. Byte-offset indexing, adaptive retrieval, omitted-contribution bounds, and certificates require prior-art investigation, mathematical verification, and measured retrieval I/O or processing improvements. Novelty and patent eligibility remain unestablished.
+Reserve an investigation service for EvidenceCore's proposed decision-certified adaptive retrieval of raw-log evidence. That service can consume the loaded bundle's ordered features, fitted float32 scaler, signed coefficients, intercept, and exact threshold. Future certificates would establish consistency with the frozen model's decision. Causal conclusions require separate evidence. Byte-offset indexing, adaptive retrieval, and omitted-contribution bounds remain research work.
 
 ## Memory and integration
 

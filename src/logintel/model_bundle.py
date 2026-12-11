@@ -3,7 +3,7 @@
 import json
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import version
 from numbers import Integral
 from pathlib import Path
@@ -82,6 +82,7 @@ class ModelBundle:
     schema: FeatureSchema
     threshold: float
     _model: LogisticAnomaly
+    identity: dict = field(default_factory=dict, repr=False, compare=False, kw_only=True)
 
     def predict(self, session: SessionAggregate, *, parser_version: str = PARSER_VERSION,
                 normalization_version: str = NORMALIZATION_VERSION) -> Prediction:
@@ -135,4 +136,4 @@ def load_model_bundle(directory: Path, *, expected_id: str) -> ModelBundle:
         raise DatasetError("Bundled estimator configuration differs")
     if linear_parameters(model, schema) != json.loads((directory / LINEAR_FILE).read_bytes()):
         raise DatasetError("Bundled linear parameters differ from fitted state")
-    return ModelBundle(expected_id, schema, threshold, model)
+    return ModelBundle(expected_id, schema, threshold, model, identity=identity)

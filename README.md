@@ -100,11 +100,21 @@ The suite fits Isolation Forest, Random Forest, and XGBoost on Sets A, B, and C 
 
 Task 3.3B evaluates the eight approved comparisons from the immutable plan. The evaluator requires the pinned plan ID and explicit authorization. Completed results support read-only inspection. The primary model bundle contains the original chronological balanced Logistic Regression Set A model and supports local schema-bound scoring. See the [final evaluation](docs/final_evaluation.md) and [bundle loading guide](docs/model_bundle.md).
 
-## Planned architecture
+## Run the local API
 
-The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, and offline CPU training. FastAPI will expose a versioned REST API for the decoupled React frontend and future Sentinel integration. Planned modelling and serving dependencies include SHAP, FastAPI, Pydantic, and Uvicorn. The frontend will use React, TypeScript, Vite, Tailwind CSS, and Recharts.
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e '.[backend]'
+$env:LOGINTEL_DATA_DIR = Join-Path $env:LOCALAPPDATA 'LogIntel\data'
+.\.venv\Scripts\python.exe -m logintel.api
+```
 
-See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [draft API contract](API_CONTRACT.md), [9–15 December roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
+Use the Python and numerical dependency versions recorded by the trusted primary bundle. With the verified bundle installed, the API binds to `127.0.0.1:8000` by default and serves `GET /api/v1/health` and `GET /api/v1/model`. The complete training dataset is unnecessary at startup. See the [backend guide](docs/backend.md) and [local Swagger UI](http://127.0.0.1:8000/docs).
+
+## Architecture
+
+The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, offline CPU training, and a versioned FastAPI backend. Upload, prediction, investigation, the React frontend, and future Sentinel integration are planned.
+
+See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [API contract](API_CONTRACT.md), [9–15 December roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
 
 ## Dataset and research
 
