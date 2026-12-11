@@ -188,3 +188,19 @@ Added the validated FastAPI factory, lifespan-managed model service, readiness a
 Task 4.1 has no remaining verification blocker. The published bundle requires its recorded runtime, and standalone Python 3.11 serving remains unverified locally.
 
 **Next task · Task 4.2 — Log Upload, Session Analysis and Evidence-Ready Storage.**
+
+## 11 December 2026 · Task 4.2 complete · HDFS upload, analysis and evidence storage
+
+Added bounded multipart intake, immutable source storage, persistent SQLite analysis summaries, exact per-line evidence ranges, and schema-bound scoring with the verified model. The upload request waits for completion and returns HTTP 202 with a status URL. Detailed investigation and structured prediction remain planned. See the [analysis guide](docs/analysis_storage.md).
+
+### Verification
+
+- Installed the optional backend with `python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: -e '.[backend-test,advanced]'` in the existing Python 3.12.14 environment. Added python-multipart 0.0.34, and used SQLite 3.53.1 from Python's standard library. FastAPI 0.166.0, Starlette 1.10.0, Pydantic 2.14.4, Uvicorn 0.56.0, HTTPX2 2.18.1, and the frozen numerical runtime were reused.
+- Ran `python -m pytest --tb=short`. All 225 tests passed in 92.33 seconds, including the original 202 and 23 added cases. The initial targeted run exposed that TestClient coalesced the request stream. The regression test now feeds separate ASGI chunks through HTTPX2's ASGI transport and verifies spool cleanup. `python -m ruff check .`, `python -m pip check`, `git diff --check`, and Git ignore checks passed.
+- Started `python -m logintel.api` with the real pinned bundle and temporary external analysis storage on `127.0.0.1:8000`. The loopback harness used Python's standard HTTP client after the first HTTPX2 socket probe timed out. The final run received HTTP 200 for health, model, Swagger, and OpenAPI. The training membership selection used a full read-only log scan, after an initial 100,000-line selection did not yield three eligible normal training blocks. Both uploads returned HTTP 202. List and summary snapshots matched after stopping and restarting the server.
+- The training-source upload contained 9,935 bytes, 69 physical lines and eligible events, and six scored blocks. It returned three normal and three anomalous predictions with zero unknown-template events and zero exclusions. The synthetic upload contained 65,769 bytes and six lines, including two eligible unknown-template events, one multi-block record, one no-block record, one malformed line, and one oversized line. Two blocks were scored and one was unscorable. Both used exact threshold `0.9978576646369541`.
+- Training parse/aggregation, scoring, and HTTP acknowledgement took 29.808 ms, 3.665 ms, and 186.265 ms. The synthetic run took 87.857 ms, 1.414 ms, and 229.352 ms. The evidence databases used 65,536 and 49,152 bytes, the shared catalog used 16,384 bytes, and the server peak Windows working set was 141,148,160 bytes. Direct retrieval matched every byte of all 75 records after restart. Both index integrity and foreign-key checks passed. SHA-256 checks matched for all 310 original benchmark and bundle files.
+
+The storage root is exclusive to one local server and the upload occupies its slot through processing. The observed small-file measurements leave maximum-size timing and memory unmeasured. No Task 4.2 verification blockers remain.
+
+**Next task · Task 4.3 — Session Investigation, Raw Evidence and Structured Prediction Endpoints.**

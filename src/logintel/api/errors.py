@@ -11,10 +11,21 @@ from logintel.api.schemas import ErrorBody, ErrorResponse, FieldError
 
 logger = logging.getLogger("uvicorn.error.logintel")
 HTTP_ERRORS = {
+    400: ("malformed_request", "The request body is malformed"),
     404: ("not_found", "Resource not found"),
     405: ("method_not_allowed", "Method not allowed"),
     503: ("model_unavailable", "The verified model is unavailable"),
 }
+
+
+class ApiError(Exception):
+    """An anticipated failure with a fixed, client-safe message."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
 
 
 def error_response(status: int, code: str, message: str, *,
@@ -24,6 +35,10 @@ def error_response(status: int, code: str, message: str, *,
 
 
 def install_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(ApiError)
+    async def api_error(_request: Request, error: ApiError) -> JSONResponse:
+        return error_response(error.status, error.code, error.message)
+
     @app.exception_handler(HTTPException)
     async def http_error(_request: Request, error: HTTPException) -> JSONResponse:
         code, message = HTTP_ERRORS.get(error.status_code, ("request_failed", "The request failed"))

@@ -20,6 +20,7 @@ from logintel.features.schema import (
 )
 from logintel.ingestion import dataset, sessionize
 from logintel.ingestion.sessions import SessionAggregate
+from logintel.ingestion.templates import template_identifier
 from logintel.model_bundle import (
     BUNDLE_MANIFEST,
     LINEAR_FILE,
@@ -73,9 +74,12 @@ def _session(block, counts):
 def bundle_fixture(tmp_path):
     directory = tmp_path / "bundle"
     directory.mkdir()
-    schema = FeatureSchema(Vocabulary((Template("a" * 64), Template("b" * 64))), "chronological", "c" * 64, "A")
-    rows = [_session("blk_1", {"a" * 64: 3}), _session("blk_2", {"a" * 64: 2, "d" * 64: 1}),
-            _session("blk_3", {"b" * 64: 5}), _session("blk_4", {"b" * 64: 4})]
+    normal = Template(template_identifier("dfs.Test", "normal <BLOCK>"), "dfs.Test", "normal <BLOCK>")
+    anomaly = Template(template_identifier("dfs.Test", "anomaly <BLOCK>"), "dfs.Test", "anomaly <BLOCK>")
+    vocabulary = Vocabulary(tuple(sorted((normal, anomaly), key=lambda item: item.template_id)))
+    schema = FeatureSchema(vocabulary, "chronological", "c" * 64, "A")
+    rows = [_session("blk_1", {normal.template_id: 3}), _session("blk_2", {normal.template_id: 2, "d" * 64: 1}),
+            _session("blk_3", {anomaly.template_id: 5}), _session("blk_4", {anomaly.template_id: 4})]
     X = transform_sessions((FeatureInput.from_aggregate(row) for row in rows), schema)
     targets = np.array([0, 0, 1, 1], dtype=np.uint8)
     model = LogisticAnomaly("balanced").fit(X, targets)

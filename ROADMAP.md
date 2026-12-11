@@ -12,4 +12,4 @@ P0 gates define the minimum working workflow. P1 work follows the day's P0 check
 | 14 Dec | Build the React upload, triage, drill-down, and evaluation views. | Exercise a representative upload through prediction and evidence display. Check loading, empty, and error states. | Refine chart readability and accessibility. |
 | 15 Dec | Verify and document the local MVP demo. | Re-run the workflow from setup through UI and API. Record limitations, measured performance, and outstanding issues. | Add Docker or CI once the demo gate passes. |
 
-Task 4.1 is complete. Task 4.2 is the next implementation gate.
+Tasks 4.1 and 4.2 are complete. Task 4.3 is the next implementation gate and covers session investigation, raw evidence, and structured prediction endpoints.

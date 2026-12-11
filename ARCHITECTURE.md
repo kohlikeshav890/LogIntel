@@ -8,7 +8,7 @@ LogIntel will run as a Python modular monolith with a separately built React cli
 | `features` | Verify session eligibility and split assignments, fit training-only vocabularies, and build versioned sparse features shared with in-memory inference. |
 | `training` | Verify train and validation features, fit CPU candidates, choose validation thresholds, and publish candidate artifacts and comparisons. |
 | `explainability` (planned) | Compute model-compatible local attributions and global summaries, then connect features to log evidence. |
-| `api` | Verify and retain the model at startup, then serve readiness and public bundle metadata. Analysis and evidence routes are planned. |
+| `api` | Verify and retain the model at startup. Serve readiness, model metadata, multipart log analysis and persistent summaries. Detailed investigation routes are planned. |
 
 ## Offline training
 
@@ -49,17 +49,17 @@ flowchart LR
     G --> B
 ```
 
-Raw uploads use the same parser and session assembler as training. Structured prediction requests validate caller-supplied block grouping and adapt event fields to that same record representation. Both paths apply the same normalization, eligibility rules, ordered feature schema, and fitted vocabulary. Retain source line numbers or caller-supplied evidence IDs to support drill-down.
+Raw uploads use the same parser and session aggregation as training. They retain source byte offsets and line numbers and run eligible aggregates through the frozen feature schema and fitted model. Planned structured prediction will validate caller-supplied block grouping and adapt event fields to the same record representation.
 
-Before serving, canonicalize offset-bearing structured timestamps to UTC before comparing them or aggregating a session. Raw HDFS wall times retain their unknown timezone. For uploads, retain multi-block events as evidence and track the affected blocks' temporal bounds before judging eligibility, while keeping those events outside predictive counts.
+Canonicalize offset-bearing timestamps to UTC before implementing structured prediction comparisons or aggregation. Uploaded HDFS wall times retain their unknown timezone. Multi-block records remain associated with every distinct block and update observed bounds. Only single-block records contribute to predictive aggregates.
 
 ## Shared HDFS parsing
 
-`logintel.ingestion.parser` exposes one-record parsing for future raw upload handling and a bounded iterator for offline files. Each outcome carries the original line number. Successful records retain the raw text, message, and ordered distinct block IDs. Failed records carry an explicit category and a bounded preview. `logintel.ingestion.templates` assigns versioned deterministic template IDs without a fit step. The diagnostics CLI checks physical-line coverage against the source manifest and reports all three block-ID categories. See the [parsing guide](docs/parsing.md).
+`logintel.ingestion.parser` exposes one-record parsing and bounded iterators. Uploads use the indexed iterator to capture exact byte offsets and raw lengths. Each outcome carries the original line number. Successful records retain the raw text, message, and ordered distinct block IDs. Failed records carry an explicit category and a bounded preview. `logintel.ingestion.templates` assigns versioned deterministic template IDs without a fit step. The diagnostics CLI checks physical-line coverage against the source manifest and reports all three block-ID categories. See the [parsing guide](docs/parsing.md).
 
 ## Shared block aggregation and offline storage
 
-`logintel.ingestion.sessions` aggregates single-block events using timestamp and line-number extrema and sparse counts by template ID and severity. Bounded future uploads can call the same aggregation logic in memory. The offline CLI flushes bounded batches into SQLite and merges interleaved block histories across batches. It validates source checksums, streams ground truth into a separate table, reconciles global and per-session counts, and stages publication of the audited database and report. Later split generation reads session bounds and labels from the store. Training alone will determine the feature vocabulary. See the [sessionization guide](docs/sessionization.md).
+`logintel.ingestion.sessions` aggregates single-block events using timestamp and line-number extrema and sparse counts by template ID and severity. Uploads call the shared aggregate in memory under explicit input limits. The offline CLI flushes bounded batches into SQLite and merges interleaved block histories across batches. It validates source checksums, streams ground truth into a separate table, reconciles global and per-session counts, and stages publication of the audited database and report. Later split generation reads session bounds and labels from the store. Training alone determines the feature vocabulary. See the [sessionization guide](docs/sessionization.md).
 
 ## Artifact compatibility and serving
 
@@ -69,11 +69,11 @@ The final-plan command selects from the audited candidates without SQLite. It us
 
 The separate final evaluator verifies the frozen plan before loading test data. It shares held-out feature matrices by protocol and configuration and reconciles test labels against approved membership. The primary model loader takes only the local trusted bundle and its expected ID. It binds the original scaler and Logistic Regression model to validated HDFS session aggregation. See the [final evaluation](docs/final_evaluation.md) and [model bundle](docs/model_bundle.md).
 
-`logintel.api.main.create_app` constructs a FastAPI application with validated configuration. Its lifespan calls the existing loader once per worker, validates the metadata response projection, and stores the model service on application state. Readiness and metadata routes read that state. Startup failure stops the worker, and shutdown clears the service reference. See the [backend guide](docs/backend.md).
+`logintel.api.main.create_app` constructs a FastAPI application with validated configuration. Its lifespan loads the verified detector and acquires exclusive ownership of the external analysis root for the running server. The upload route bounds concurrent multipart intake and runs file storage, parsing, SQLite writes and scoring in a worker thread. It publishes raw and indexed evidence under a generated ID and commits the completed catalog state last. Summary endpoints read the catalog across restarts. See the [backend guide](docs/backend.md) and [analysis storage guide](docs/analysis_storage.md).
 
 ## Proposed EvidenceCore research
 
-Reserve an investigation service for EvidenceCore's proposed decision-certified adaptive retrieval of raw-log evidence. That service can consume the loaded bundle's ordered features, fitted float32 scaler, signed coefficients, intercept, and exact threshold. Future certificates would establish consistency with the frozen model's decision. Causal conclusions require separate evidence. Byte-offset indexing, adaptive retrieval, and omitted-contribution bounds remain research work.
+Reserve an investigation service for EvidenceCore's proposed decision-certified adaptive retrieval of raw-log evidence. That service can use the uploaded-source checksum, exact byte index, session-template counts, and the loaded bundle's ordered features, fitted float32 scaler, signed coefficients, intercept, and exact threshold. Future certificates would establish consistency with the frozen model's decision. Causal conclusions require separate evidence. Adaptive retrieval, omitted-contribution bounds, and certificates remain research work.
 
 ## Memory and integration
 

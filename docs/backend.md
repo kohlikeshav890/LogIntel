@@ -1,6 +1,6 @@
 # Local FastAPI backend
 
-Task 4.1 serves readiness and public metadata for the frozen chronological balanced Logistic Regression Set A detector. The ASGI factory is `logintel.api.main:create_app`. It accepts an explicit `Settings` object for tests and reads the environment by default.
+The backend serves readiness and public metadata for the frozen chronological balanced Logistic Regression Set A detector. It also accepts HDFS uploads and serves persistent analysis summaries. The ASGI factory is `logintel.api.main:create_app`. It accepts an explicit `Settings` object for tests and reads the environment by default.
 
 ## Install and run
 
@@ -21,7 +21,7 @@ The last command starts one Uvicorn process and requires ASGI lifespan startup. 
 
 | Stack | Versions verified on Windows |
 | --- | --- |
-| Web runtime | FastAPI 0.166.0, Starlette 1.10.0, Pydantic 2.14.4, pydantic-core 2.50.5, Uvicorn 0.56.0 |
+| Web runtime | FastAPI 0.166.0, Starlette 1.10.0, Pydantic 2.14.4, pydantic-core 2.50.5, python-multipart 0.0.34, Uvicorn 0.56.0 |
 | Primary model runtime | Python 3.12.14, NumPy 2.2.6, SciPy 1.15.3, scikit-learn 1.7.2, Joblib 1.5.2, threadpoolctl 3.6.0 |
 | Test and lint | HTTPX2 2.18.1, httpcore2 2.18.1, pytest 9.2.0, Ruff 0.17.6 |
 | Additional resolved dependencies | annotated-doc 0.0.7, annotated-types 0.8.0, AnyIO 4.16.0, Click 8.5.1, h11 0.16.0, idna 3.22, OpenTelemetry API 1.46.1, truststore 0.10.5, typing-extensions 4.16.0, typing-inspection 0.4.5 |
@@ -38,11 +38,13 @@ Set variables in the shell that starts the server. The checked-in [example](../.
 | `LOGINTEL_DATA_DIR` | Existing platform data root | On Windows this is normally `%LOCALAPPDATA%\LogIntel\data`. |
 | `LOGINTEL_MODEL_BUNDLE_PATH` | `HDFS_v1/model_bundles/logintel_primary_v1` | A directory relative to the external data root or an absolute path. |
 | `LOGINTEL_EXPECTED_BUNDLE_ID` | `48b0ee91acbeaed7acf3702a8f082d9a15408bf52e857e54d1b78fa11ec61017` | Full lowercase SHA-256 identity from the trusted release record. |
-| `LOGINTEL_API_PREFIX` | `/api/v1` | Prefix for the two API routes, without a trailing slash. |
+| `LOGINTEL_API_PREFIX` | `/api/v1` | Prefix for API routes, without a trailing slash. |
 | `LOGINTEL_CORS_ORIGINS` | `http://localhost:5173` | Comma-separated HTTP(S) origins. An empty value disables cross-origin access. Explicit origins may include ports. |
 | `LOGINTEL_LOG_LEVEL` | `info` | Python launcher log level. Supported values are `critical`, `error`, `warning`, `info`, and `debug`. |
 | `LOGINTEL_HOST` | `127.0.0.1` | Python launcher bind IP. |
 | `LOGINTEL_PORT` | `8000` | Python launcher bind port from 1 to 65535. |
+
+Upload limits and persistent storage settings are documented in the [analysis guide](analysis_storage.md#configuration).
 
 ## Startup and trust
 
@@ -50,7 +52,7 @@ The lifespan resolves the model directory and calls `logintel.model_bundle.load_
 
 Once the public metadata passes validation, FastAPI stores the service on the application state. The routes read the same instance throughout the lifespan. Shutdown clears that reference. Invalid or missing bundles fail startup with details in the server log and a pointer to the relevant settings.
 
-Use bundles from a trusted local release and keep their directory under trusted write control. Checksums verify artifact identity and integrity. Joblib deserialization can execute code, so provenance remains essential. HTTP clients have no control over model paths. Server logs retain private failure diagnostics while HTTP errors return a sanitized envelope. CORS permits GET requests from explicit frontend origins with credentials disabled. The local deployment has no authentication.
+Use bundles from a trusted local release and keep their directory under trusted write control. Checksums verify artifact identity and integrity. Joblib deserialization can execute code, so provenance remains essential. HTTP clients have no control over model paths. Server logs retain private failure diagnostics while HTTP errors return a sanitized envelope. CORS permits GET and POST from explicit frontend origins with credentials disabled. The application is designed for a trusted local user.
 
 ## Endpoints
 
@@ -58,6 +60,9 @@ Use bundles from a trusted local release and keep their directory under trusted 
 | --- | --- |
 | `GET /api/v1/health` | `200` with readiness, application version and bundle identity. |
 | `GET /api/v1/model` | `200` with the active model metadata and approved benchmark summaries. |
+| `POST /api/v1/analyses` | `202` with the completed analysis ID and status URL. |
+| `GET /api/v1/analyses` | `200` with paginated saved analysis summaries. |
+| `GET /api/v1/analyses/{analysis_id}` | `200` with status, model provenance and available diagnostics. |
 | `GET /docs` | Interactive Swagger UI. |
 | `GET /openapi.json` | Machine-readable API schema, including response models. |
 | `GET /redoc` | Alternate API documentation. |
@@ -124,6 +129,7 @@ Observed `GET /api/v1/model` response
 ```powershell
 & $python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: -e '.[backend-test,advanced]'
 & $python -m pytest tests/unit/test_api.py tests/unit/test_model_bundle.py --tb=short
+& $python -m pytest tests/unit/test_analysis_api.py --tb=short
 & $python -m pytest --tb=short
 & $python -m ruff check .
 & $python -m pip check
@@ -139,8 +145,8 @@ Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/model'
 Invoke-RestMethod 'http://127.0.0.1:8000/openapi.json'
 ```
 
-## Planned upload and investigation
+## Analysis and investigation
 
-Task 4.2 will bring uploaded HDFS logs through the shared parser, session aggregation and eligibility checks, then pass eligible `SessionAggregate` values to the loaded bundle's schema-bound scorer. Stored evidence will keep source references for investigation. Structured prediction and a browser client are planned separately.
+Task 4.2 brings uploaded HDFS logs through the shared parser, session aggregation and eligibility checks, then passes eligible `SessionAggregate` values to the loaded bundle's schema-bound scorer. Stored evidence keeps raw byte ranges and block associations. Task 4.3 will expose detailed session investigation, raw evidence, and structured prediction. The browser client is planned separately. See the [analysis and evidence storage guide](analysis_storage.md).
 
 An investigation service is the future integration point for EvidenceCore. It can reuse the loaded bundle, ordered feature schema, fitted preprocessing, and signed logit contributions without retraining. A future decision certificate would establish consistency with the frozen model. Causal claims require separate evidence. See the [contribution semantics](model_bundle.md#signed-logit-reconstruction).

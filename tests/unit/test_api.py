@@ -50,7 +50,9 @@ def test_factory_configuration_and_openapi(tmp_path, monkeypatch):
     client = TestClient(app)
     document = client.get("/openapi.json").json()
     assert document["info"] == {"title": "LogIntel Test", "version": "2.0"}
-    assert set(document["paths"]) == {"/custom/v2/health", "/custom/v2/model"}
+    assert set(document["paths"]) == {
+        "/custom/v2/health", "/custom/v2/model", "/custom/v2/analyses", "/custom/v2/analyses/{analysis_id}",
+    }
     assert document["paths"]["/custom/v2/model"]["get"]["responses"]["503"]["content"]["application/json"]
     assert "Swagger UI" in client.get("/docs").text
 
@@ -71,9 +73,15 @@ def test_invalid_configuration(overrides):
 
 
 def test_standalone_lifespan_reuses_loaded_model(api_settings, bundle_fixture, monkeypatch):
-    loader = Mock(wraps=service.load_model_bundle)
+    load = service.load_model_bundle
+
+    def load_without_sqlite(*args, **kwargs):
+        with monkeypatch.context() as patch:
+            patch.setattr(sqlite3, "connect", Mock(side_effect=AssertionError("SQLite is unavailable")))
+            return load(*args, **kwargs)
+
+    loader = Mock(wraps=load_without_sqlite)
     monkeypatch.setattr(service, "load_model_bundle", loader)
-    monkeypatch.setattr(sqlite3, "connect", Mock(side_effect=AssertionError("SQLite is unavailable")))
     directory, manifest, rows, *_ = bundle_fixture
     assert list(api_settings.data_dir.iterdir()) == [directory]
     app = create_app(api_settings)

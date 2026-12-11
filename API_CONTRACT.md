@@ -1,30 +1,31 @@
 # REST API contract
 
-Task 4.1 implements readiness and model metadata. The remaining routes are planned.
+The local API provides readiness, model metadata, multipart analysis, and saved summaries.
 
 | Method and path | Status | Behaviour |
 | --- | --- | --- |
 | `GET /api/v1/health` | Implemented | Return `200` with `status: "ready"`, `app_version`, `model_ready: true`, and `bundle_id`. |
 | `GET /api/v1/model` | Implemented | Return `200` with the active model and feature identities, score semantics, frozen threshold, evaluation summaries, and limitations. |
-| `POST /api/v1/analyses` | Planned | Accept one raw HDFS log as multipart field `file`. Return `202` with an analysis ID and a status URL. |
-| `GET /api/v1/analyses/{id}` | Planned | Return `queued`, `running`, `completed`, or `failed` with available coverage, model version, and failure details. |
+| `POST /api/v1/analyses` | Implemented | Accept one uncompressed HDFS log as multipart field `file`. Return `202` with `analysis_id`, `status`, and `status_url`, plus a `Location` header. The local implementation completes processing before responding. |
+| `GET /api/v1/analyses` | Implemented | Return saved analysis summaries in reverse creation order, with optional `limit` and `cursor`. |
+| `GET /api/v1/analyses/{analysis_id}` | Implemented | Return `running`, `completed`, or `failed` with source metadata, frozen model provenance, and available diagnostics. |
 | `GET /api/v1/analyses/{id}/sessions` | Planned | Return a paginated session list with optional label filter and score sorting. Include an eligibility status for excluded sessions. |
 | `GET /api/v1/analyses/{id}/logs` | Planned | Return paginated raw records with source line numbers and optional session filter. |
 | `GET /api/v1/analyses/{id}/sessions/{session_id}` | Planned | Return session details, score and decision when eligible, local attributions, and raw evidence references. |
 | `POST /api/v1/predict` | Planned | Score one structured complete session synchronously and return `200`. |
 | `GET /api/v1/evaluation` | Planned | Return a published evaluation and global explanation summary linked to the active model version and split protocol. |
 
-Both implemented routes return `503` with error code `model_unavailable` if the process is serving without a loaded model. An invalid or missing startup bundle prevents startup. Swagger UI lives at `/docs` and the OpenAPI document at `/openapi.json`. See the [backend guide](docs/backend.md) for response examples and configuration.
+Readiness, metadata, and upload return `503` with error code `model_unavailable` if the process is serving without a loaded model. An invalid or missing startup bundle prevents startup. Swagger UI lives at `/docs` and the OpenAPI document at `/openapi.json`. See the [backend guide](docs/backend.md) for response examples and configuration.
 
 `model_version` and `bundle_id` identify the same immutable served model in Task 4.1. `experiment_id` links to the training candidate and `final_evaluation_id` links to the published evaluation. Feature schema identity is exposed as `feature_schema_id` and `feature_schema_version`. The bundle declares `score_calibrated: false` and the HTTP score kind is `anomaly_score`. `decision_rule: "score_gte"` applies the full-precision threshold inclusively.
 
-Draft list responses contain `items` and a nullable `next_cursor`. Detail endpoints return `409` while an analysis is pending if the requested results are unavailable. A failed analysis is represented in the status resource.
+The analysis list contains `items` and a nullable `next_cursor`. Pass the returned cursor to retrieve older items. Analysis IDs are 32 lowercase hexadecimal characters. Invalid syntax returns `422` and a well-formed unknown ID returns `404`. The summary resource returns `200` for each stored lifecycle status. Diagnostics are available on completion and describe the input and model outputs. Planned investigation detail endpoints may return `409` when requested results are unavailable.
 
 ## Planned structured prediction
 
 Example request for payload schema `1`. All shown fields are required except `evidence_id`. Timestamps are RFC 3339 with an explicit offset. The caller supplies ordered events for one block, including message text before normalization, and asserts session completeness. Every event must belong exclusively to the supplied `session_id`. Repeated or out-of-order events must follow the same validation rules as the raw upload pipeline.
 
-Before implementation, resolve the mixed-offset timestamp audit finding by canonicalizing these timestamp instants to UTC before ordering or aggregation. Raw HDFS timestamps retain their source wall time and unspecified timezone. The raw upload path must also retain multi-block evidence and account for the affected temporal bounds in eligibility checks.
+Before implementing structured prediction, canonicalize offset-bearing timestamps to UTC before ordering or aggregation. Raw HDFS timestamps retain their source wall time and unspecified timezone. The upload path includes multi-block evidence in associated blocks' observed timestamp bounds and uses single-block records for predictive aggregates.
 
 ```json
 {
@@ -64,7 +65,7 @@ Scores and thresholds are finite numbers in the active model's score space. Larg
 
 ## Limits and errors
 
-Provisional limits for planned routes are one UTF-8 text file up to 50 MiB per analysis, with archives unsupported, and 1 MiB and 5,000 events per structured request. The upload path will enforce the byte limit while streaming. Full HDFS dataset processing belongs to the offline pipeline. Revisit these limits after profiling.
+The default local upload limit is 25 MiB plus a separate 64 KiB multipart allowance, with physical-line, block, association, and storage limits. The planned structured request limit is 1 MiB and 5,000 events. Full HDFS dataset processing belongs to the offline pipeline. See the [analysis storage and limits guide](docs/analysis_storage.md).
 
 API route errors use an envelope such as `{"error":{"code":"invalid_session","message":"Session must be complete","details":[]}}`. `details` is an array of field errors when available.
 
@@ -77,5 +78,7 @@ API route errors use an envelope such as `{"error":{"code":"invalid_session","me
 | `413` | Byte or event limit exceeded. |
 | `415` | Unsupported media or file format. |
 | `422` | Invalid field, unsupported payload schema, incomplete session, or inconsistent block membership. |
+| `429` | All upload processing slots are busy. |
 | `500` | Unexpected service failure with a generic client message. |
 | `503` | A compatible model or its evaluation is unavailable for a route that requires it. |
+| `507` | Available storage, retention count, or SQLite index budget is exhausted. |

@@ -29,7 +29,8 @@ def test_bundle_uses_shared_features_unknown_column_and_exact_boundary(bundle_fi
     assert verify_logit_reconstruction(bundle._model, X) <= 1e-12
     with pytest.raises(ValueError, match="version"):
         bundle.predict(rows[0], normalization_version="unsupported")
-    rows[0].template_counts["a" * 64] = 2
+    (template_id,) = rows[0].template_counts
+    rows[0].template_counts[template_id] = 2
     with pytest.raises(ValueError, match="sum"):
         bundle.predict(rows[0])
 

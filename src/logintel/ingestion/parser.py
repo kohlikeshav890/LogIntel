@@ -58,6 +58,13 @@ class ParsedLogRecord:
     raw_line: str
 
 
+@dataclass(frozen=True, slots=True)
+class IndexedRecord:
+    outcome: ParsedLogRecord | ParseFailure
+    byte_offset: int
+    raw_length: int
+
+
 def _failure(line_number: int, category: FailureCategory, raw: str | bytes) -> ParseFailure:
     preview = raw[:FAILURE_PREVIEW_LIMIT]
     if isinstance(preview, bytes):
@@ -115,11 +122,11 @@ def parse_line(
     )
 
 
-def iter_records(
+def iter_indexed_records(
     stream: BinaryIO, *, max_record_bytes: int = DEFAULT_MAX_RECORD_BYTES,
     on_bytes: Callable[[bytes], None] | None = None,
-) -> Iterator[ParsedLogRecord | ParseFailure]:
-    """Yield one outcome per physical line, draining oversized lines in chunks.
+) -> Iterator[IndexedRecord]:
+    """Yield outcomes and byte ranges relative to the start of this scan.
 
     An optional callback receives each consumed byte once, including terminators
     and rejected records. A caller can use it to hash the scanned bytes.
@@ -127,14 +134,17 @@ def iter_records(
     if max_record_bytes < 1:
         raise ValueError("max_record_bytes must be positive")
     line_number = 0
+    offset = 0
     read_limit = max_record_bytes + 2  # Allow a CRLF beyond the payload limit.
     while raw := stream.readline(read_limit):
         line_number += 1
+        raw_length = len(raw)
         if on_bytes is not None:
             on_bytes(raw)
         result = parse_line(raw, line_number, max_record_bytes=max_record_bytes)
         if len(raw) == read_limit and not raw.endswith(b"\n"):
             while chunk := stream.readline(_DRAIN_BYTES):
+                raw_length += len(chunk)
                 if on_bytes is not None:
                     on_bytes(chunk)
                 if chunk.endswith(b"\n"):
@@ -142,7 +152,17 @@ def iter_records(
             # This outcome describes the drained line even with a tiny byte cap.
             if isinstance(result, ParseFailure) and not result.preview_truncated:
                 result = ParseFailure(line_number, result.category, result.preview, True)
-        yield result
+        yield IndexedRecord(result, offset, raw_length)
+        offset += raw_length
+
+
+def iter_records(
+    stream: BinaryIO, *, max_record_bytes: int = DEFAULT_MAX_RECORD_BYTES,
+    on_bytes: Callable[[bytes], None] | None = None,
+) -> Iterator[ParsedLogRecord | ParseFailure]:
+    """Yield one outcome per physical line, with bounded reads and optional byte callback."""
+    for record in iter_indexed_records(stream, max_record_bytes=max_record_bytes, on_bytes=on_bytes):
+        yield record.outcome
 
 
 def iter_log_file(
