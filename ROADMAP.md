@@ -12,4 +12,11 @@ P0 gates define the minimum working workflow. P1 work follows the day's P0 check
 | 14 Dec | Task 5.1 delivers the React overview, upload, analysis history, and summary. Task 5.2 adds session investigation, the evidence explorer, the model evaluation dashboard, model inspection, and structured prediction. | Verify uploads, session drill-down, indexed previews, benchmark comparisons, and structured prediction parity in the browser. | Refine chart readability and accessibility. |
 | 15 Dec | Verify and document the local MVP demo. | Re-run the workflow from setup through UI and API. Record limitations, measured performance, and outstanding issues. | Add Docker or CI once the demo gate passes. |
 
-Tasks 4.1–4.3 and 5.1–5.2 are complete. The next gate is Task 6.1 — EvidenceCore Prior-Art Investigation and Mathematical Specification.
+Tasks 4.1–4.3 and 5.1–5.2 are complete. Task 6.1 closed on 12 December with a private [prior-art review](docs/research/evidencecore_prior_art.md), [mathematical and retrieval specification](docs/research/evidencecore_specification.md), and [benchmark protocol](docs/research/evidencecore_benchmark_plan.md). The proposed contribution is a replayable raw-record witness for a stored decision under bounded deletions. Its practical retrieval advantage and patentability are unresolved.
+
+| Research gate | Status | Deliverable and acceptance |
+| --- | --- | --- |
+| 6.2 · Bounds, planner and verifier | **Next** | Offline pinned-model witness, budgeted singleton/pair planning, exact small-box enumeration and full fallback. Require byte replay, both labels, empty evidence, threshold equality and corruption cases. |
+| 6.3 · FastAPI and React | Pending 6.2 | Bounded session investigation action and typed result in the existing planned panel. Demonstrate index-only, partial, full and unsuccessful outcomes. |
+| 7.1 · Comparative benchmarks | Pending | Freeze the private retrieval workload and policy before examining outcomes. Compare full scan, indexed baselines, single-pass coalesced controls and small oracle, charging independent verification. |
+| 7.2 · Independent audit and documentation | Pending | Reproduce witnesses and measurements from isolated inputs. Scope the final technical account to verified results and report unsuccessful gates. |
