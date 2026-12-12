@@ -25,8 +25,8 @@ class ReadStatistics:
     read_calls: int = 0
 
     def read(self, stream: BinaryIO, size: int) -> bytes:
-        data = stream.read(size)
         self.read_calls += 1
+        data = stream.read(size)
         self.logical_bytes_read += len(data)
         return data
 
@@ -38,18 +38,24 @@ class EvidenceIndex:
     size: int
     mtime_ns: int
     summary: AnalysisSummary
+    max_record_bytes: int | None = None
 
     @contextmanager
     def open_source(self) -> Iterator[BinaryIO]:
         with self.source.open("rb") as stream:
             self._check_source(stream)
-            yield stream
-            self._check_source(stream)
+            try:
+                yield stream
+            finally:
+                self._check_source(stream)
 
     def _check_source(self, stream: BinaryIO) -> None:
         stat = os.fstat(stream.fileno())
+        path_stat = self.source.stat()
         if (stat.st_size, stat.st_mtime_ns) != (self.size, self.mtime_ns):
             raise ValueError("Source size or modification time differs from the analysis")
+        if not os.path.samestat(stat, path_stat):
+            raise ValueError("Source path no longer identifies the opened file")
 
     def span(self, line_number: int) -> sqlite3.Row:
         row = self.connection.execute(
@@ -60,9 +66,8 @@ class EvidenceIndex:
             raise ValueError("Physical record is absent from the evidence index")
         return row
 
-    def read_range(self, stream: BinaryIO, row: sqlite3.Row, stats: ReadStatistics,
-                   *, max_bytes: int | None = None) -> bytes:
-        """Validate a physical record and read its original bytes or a bounded prefix."""
+    def check_span(self, row: sqlite3.Row) -> tuple[int, int]:
+        """Check a span against the source and adjacent indexed positions."""
         offset, length = row["byte_offset"], row["raw_length"]
         end = offset + length
         if offset < 0 or length < 1 or end > self.size:
@@ -71,24 +76,38 @@ class EvidenceIndex:
         following = self.size if row["following_offset"] is None else row["following_offset"]
         if offset != preceding or end != following:
             raise ValueError("Evidence range does not align with adjacent indexed records")
+        return offset, length
+
+    @staticmethod
+    def check_guard(guard: bytes) -> None:
+        if guard != b"\n":
+            raise ValueError("Evidence range does not start at a physical line boundary")
+
+    def check_delimiters(self, raw: bytes, size: int, end: int, *, trailing: bytes | None = None) -> None:
+        final_byte = raw[-1:] if trailing is None else trailing
+        payload_size = size - 1 if trailing is None else size
+        if (len(raw) != size or not final_byte or raw.find(b"\n", 0, payload_size) != -1
+                or (end < self.size and final_byte != b"\n")):
+            raise ValueError("Evidence range is truncated or crosses a physical line boundary")
+
+    def read_range(self, stream: BinaryIO, row: sqlite3.Row, stats: ReadStatistics,
+                   *, max_bytes: int | None = None) -> bytes:
+        """Validate a physical record and read its original bytes or a bounded prefix."""
+        offset, length = self.check_span(row)
+        end = offset + length
         if offset:
             stream.seek(offset - 1)
-            if stats.read(stream, 1) != b"\n":
-                raise ValueError("Evidence range does not start at a physical line boundary")
+            self.check_guard(stats.read(stream, 1))
         else:
             stream.seek(0)
         size = length if max_bytes is None else min(length, max_bytes)
         if size < 1:
             raise ValueError("Evidence read requires a positive byte allowance")
         raw = stats.read(stream, size)
-        final_byte = raw[-1:]
-        payload_size = size - 1
+        trailing = None
         if size < length:
             stream.seek(end - 1)
-            final_byte = stats.read(stream, 1)
-            payload_size = size
-        if (len(raw) != size or not final_byte or raw.find(b"\n", 0, payload_size) != -1
-                or (end < self.size and final_byte != b"\n")):
-            raise ValueError("Evidence range is truncated or crosses a physical line boundary")
+            trailing = stats.read(stream, 1)
+        self.check_delimiters(raw, size, end, trailing=trailing)
         stats.records_read += 1
         return raw

@@ -32,6 +32,10 @@ CREATE TABLE source_identity (
     feature_schema_id TEXT NOT NULL,
     threshold REAL NOT NULL CHECK(threshold BETWEEN 0 AND 1)
 ) STRICT;
+CREATE TABLE ingest_policy (
+    analysis_id TEXT PRIMARY KEY NOT NULL REFERENCES source_identity(analysis_id),
+    max_record_bytes INTEGER NOT NULL CHECK(max_record_bytes BETWEEN 1 AND 1048576)
+) STRICT;
 CREATE TABLE templates (
     template_id TEXT PRIMARY KEY NOT NULL CHECK(length(template_id) = 64),
     component TEXT NOT NULL,
@@ -220,6 +224,7 @@ def build_index(source: Path, index: Path, *, analysis_id: str, sha256: str, siz
             connection.execute("INSERT INTO source_identity VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                (analysis_id, sha256, size, PARSER_VERSION, NORMALIZATION_VERSION,
                                 bundle.bundle_id, schema_id, bundle.threshold))
+            connection.execute("INSERT INTO ingest_policy VALUES (?, ?)", (analysis_id, settings.max_record_bytes))
             started = perf_counter()
             coverage, blocks, associations = _index_source(connection, source, sha256, size, settings)
             parsing_seconds = perf_counter() - started

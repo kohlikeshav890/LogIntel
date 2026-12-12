@@ -16,7 +16,7 @@ Tasks 4.1–4.3 and 5.1–5.2 are complete. Task 6.1 closed on 12 December with 
 
 | Research gate | Status | Deliverable and acceptance |
 | --- | --- | --- |
-| 6.2 · Bounds, planner and verifier | **Next** | Offline pinned-model witness, budgeted singleton/pair planning, exact small-box enumeration and full fallback. Require byte replay, both labels, empty evidence, threshold equality and corruption cases. |
-| 6.3 · FastAPI and React | Pending 6.2 | Bounded session investigation action and typed result in the existing planned panel. Demonstrate index-only, partial, full and unsuccessful outcomes. |
+| 6.2 · Bounds, planner and verifier | **Complete · 13 December** | [Offline verification](docs/evidencecore.md) passed the frozen-model gate for both nonempty partial witnesses, exact byte replay, index-only, bounded full fallback, threshold behavior and corruption. |
+| 6.3 · FastAPI and React | Awaiting separate approval | Bounded session investigation action and typed result in the existing planned panel. Demonstrate index-only, partial, full and unsuccessful outcomes. |
 | 7.1 · Comparative benchmarks | Pending | Freeze the private retrieval workload and policy before examining outcomes. Compare full scan, indexed baselines, single-pass coalesced controls and small oracle, charging independent verification. |
 | 7.2 · Independent audit and documentation | Pending | Reproduce witnesses and measurements from isolated inputs. Scope the final technical account to verified results and report unsuccessful gates. |

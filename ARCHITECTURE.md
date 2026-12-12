@@ -77,9 +77,9 @@ The separate final evaluator verifies the frozen plan before loading test data. 
 
 Investigation joins bounded SQLite pages with source prefixes read through one verified index and file handle per evidence page. Structured prediction and investigation run on worker threads. The evaluation route serves cached metadata projected from the verified bundle and the optional checksummed comparison JSON. The evaluation sidecars and benchmark dataset are unnecessary for serving. See the [investigation API guide](docs/investigation_api.md).
 
-## Proposed EvidenceCore research
+## Offline EvidenceCore research
 
-Reserve an investigation service for EvidenceCore's proposed decision-certified adaptive retrieval of raw-log evidence. That service can use the uploaded-source checksum, exact byte index, session-template counts, and the loaded bundle's ordered features, fitted float32 scaler, signed coefficients, intercept, and exact threshold. Future certificates would establish consistency with the frozen model's decision. Causal conclusions require separate evidence. Adaptive retrieval, omitted-contribution bounds, and certificates remain research work.
+EvidenceCore is an offline investigation package. It reconciles the original index and score, acquires guarded raw-byte evidence and independently replays an exact deployed-score proof for a bounded deletion domain. The CLI accepts completed analyses and uses the frozen local bundle. See the [offline verification guide](docs/evidencecore.md).
 
 The session detail route has a dedicated `EvidenceCorePlan` component and planned sidebar entry. A future evidence and certificate view can replace that component once a verified API is available. Frequency and raw-evidence views use stored counts and indexed records.
 

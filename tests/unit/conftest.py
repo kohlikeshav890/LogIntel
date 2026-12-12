@@ -70,15 +70,17 @@ def _session(block, counts):
     return SessionAggregate(block, timestamp, timestamp, 1, total, total, Counter(counts), Counter(INFO=total))
 
 
-@pytest.fixture
-def bundle_fixture(tmp_path):
+def _bundle_fixture(tmp_path, known):
     directory = tmp_path / "bundle"
     directory.mkdir()
     normal = Template(template_identifier("dfs.Test", "normal <BLOCK>"), "dfs.Test", "normal <BLOCK>")
     anomaly = Template(template_identifier("dfs.Test", "anomaly <BLOCK>"), "dfs.Test", "anomaly <BLOCK>")
-    vocabulary = Vocabulary(tuple(sorted((normal, anomaly), key=lambda item: item.template_id)))
+    fillers = [Template(template_identifier("dfs.Test", f"filler-{index}"), "dfs.Test", f"filler-{index}")
+               for index in range(known - 2)]
+    vocabulary = Vocabulary(tuple(sorted((normal, anomaly, *fillers), key=lambda item: item.template_id)))
     schema = FeatureSchema(vocabulary, "chronological", "c" * 64, "A")
-    rows = [_session("blk_1", {normal.template_id: 3}), _session("blk_2", {normal.template_id: 2, "d" * 64: 1}),
+    second_row = {normal.template_id: 2, "d" * 64: 1} if known == 2 else {normal.template_id: 2}
+    rows = [_session("blk_1", {normal.template_id: 3}), _session("blk_2", second_row),
             _session("blk_3", {anomaly.template_id: 5}), _session("blk_4", {anomaly.template_id: 4})]
     X = transform_sessions((FeatureInput.from_aggregate(row) for row in rows), schema)
     targets = np.array([0, 0, 1, 1], dtype=np.uint8)
@@ -117,3 +119,13 @@ def bundle_fixture(tmp_path):
     manifest = {"identity": identity, "bundle_id": json_identity(identity), "verification_status": "verified"}
     write_json(directory / BUNDLE_MANIFEST, manifest)
     return directory, manifest, rows, X, model
+
+
+@pytest.fixture
+def bundle_fixture(tmp_path):
+    return _bundle_fixture(tmp_path, 2)
+
+
+@pytest.fixture
+def evidencecore_bundle(tmp_path):
+    return _bundle_fixture(tmp_path, 84)

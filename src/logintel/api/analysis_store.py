@@ -40,6 +40,12 @@ STAGED_SOURCE = "source.log.part"
 STAGED_INDEX = "evidence.sqlite3.part"
 SOURCE_CHUNK = 64 * 1024
 CATALOG_VERSION = 1
+
+
+class UnsupportedIndexVersion(ValueError):
+    """The index was written with an incompatible storage format."""
+
+
 _BINARY_CONTROLS = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _ARCHIVE_MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"\x1f\x8b",
                   b"BZh", b"\xfd7zXZ\x00", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07", b"\x28\xb5\x2f\xfd")
@@ -286,14 +292,24 @@ class AnalysisStore:
         row, source, index = self._evidence_source(analysis_id)
         summary = _summary(row)
         with connect_store(index, read_only=True) as connection:
+            connection.execute("BEGIN")
             identity = connection.execute("SELECT * FROM source_identity LIMIT 2").fetchall()
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             expected = (analysis_id, row["source_sha256"], row["source_bytes"], row["parser_version"],
                         row["normalization_version"], summary.model.bundle_id, summary.model.feature_schema_id,
                         summary.model.threshold)
-            if version != INDEX_VERSION or len(identity) != 1 or tuple(identity[0]) != expected:
+            if len(identity) != 1 or tuple(identity[0]) != expected:
                 raise ValueError("Evidence index identity differs from the analysis")
-            yield EvidenceIndex(connection, source, row["source_bytes"], row["source_mtime_ns"], summary)
+            if version != INDEX_VERSION:
+                raise UnsupportedIndexVersion("Unsupported evidence index version")
+            cap = None
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ingest_policy'").fetchone():
+                provenance = connection.execute("SELECT analysis_id, max_record_bytes FROM ingest_policy LIMIT 2").fetchall()
+                if (len(provenance) != 1 or provenance[0][0] != analysis_id
+                        or type(provenance[0][1]) is not int or not 1 <= provenance[0][1] <= 1024**2):
+                    raise ValueError("Evidence index parser cap does not bind to the analysis")
+                cap = provenance[0][1]
+            yield EvidenceIndex(connection, source, row["source_bytes"], row["source_mtime_ns"], summary, cap)
 
     def read_evidence(self, analysis_id: str, line_number: int) -> bytes:
         """Read one intact indexed record without rehashing the source."""
