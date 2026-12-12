@@ -55,7 +55,7 @@ Structured requests canonicalize offset-bearing timestamps to UTC before compari
 
 ## React workspace
 
-`frontend/` contains the Vite application. React Router owns the overview, new upload, saved analysis history, and summary routes. TanStack Query owns server state. The API client checks response shapes and preserves nullable data. The upload form uses one multipart file and waits for the completion acknowledgement. Shared views present persisted predictions, record coverage, and model identities, and the overview renders the verified held-out benchmark. See the [frontend guide](docs/frontend.md).
+`frontend/` contains the Vite application. React Router owns overview, upload, saved analyses, session and evidence investigation, evaluation, model inspection, and structured prediction. TanStack Query owns server state. The API client checks response shapes and preserves nullable data. The upload form sends one multipart file and waits for the completion acknowledgement. Investigation queries bind analysis and session identities, server filters, sort, and the opaque cursor to their cache keys. The URL carries current filters and pagination for browser navigation. Shared views present persisted predictions and record coverage. The evaluation dashboard reads the verified benchmark and optional candidate metadata, and structured prediction explicitly submits either supported JSON representation. See the [frontend guide](docs/frontend.md).
 
 ## Shared HDFS parsing
 
@@ -80,6 +80,8 @@ Investigation joins bounded SQLite pages with source prefixes read through one v
 ## Proposed EvidenceCore research
 
 Reserve an investigation service for EvidenceCore's proposed decision-certified adaptive retrieval of raw-log evidence. That service can use the uploaded-source checksum, exact byte index, session-template counts, and the loaded bundle's ordered features, fitted float32 scaler, signed coefficients, intercept, and exact threshold. Future certificates would establish consistency with the frozen model's decision. Causal conclusions require separate evidence. Adaptive retrieval, omitted-contribution bounds, and certificates remain research work.
+
+The session detail route has a dedicated `EvidenceCorePlan` component and planned sidebar entry. A future evidence and certificate view can replace that component once a verified API is available. Frequency and raw-evidence views use stored counts and indexed records.
 
 ## Memory and integration
 

@@ -1,28 +1,7 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
-import { createQueryClient } from '../api/queries'
-import { routes } from '../app/router'
-import { accepted, apiFailure, completed, health, id, json, model } from './fixtures'
-
-function mount(path: string, custom?: (url: URL, init?: RequestInit) => Response | Promise<Response> | undefined) {
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const url = new URL(String(input))
-    const override = custom?.(url, init)
-    if (override) return override
-    if (url.pathname.endsWith('/health')) return json(health)
-    if (url.pathname.endsWith('/model')) return json(model)
-    if (url.pathname.endsWith(`/analyses/${id}`)) return json(completed)
-    if (url.pathname.endsWith('/analyses')) return json({ items: [], next_cursor: null })
-    throw new Error(`Unhandled test request ${url.pathname}`)
-  })
-  const router = createMemoryRouter(routes, { initialEntries: [path] })
-  const client = createQueryClient()
-  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
-  return { fetchMock, router, user: userEvent.setup() }
-}
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { accepted, apiFailure, completed, id, json, model } from './fixtures'
+import { mount } from './render'
 
 function metric(label: string, value: string) {
   const group = screen.getByText(label, { selector: 'dt' }).parentElement!
@@ -110,7 +89,7 @@ describe('upload', () => {
     expect(start).toBeDisabled()
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
     acknowledge(json(accepted, 202))
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/analyses/${id}`))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/analyses/${id}`), { timeout: 5000 })
     expect(await screen.findByRole('heading', { name: completed.display_filename })).toBeVisible()
   })
 

@@ -5,7 +5,7 @@ import { analysesKey } from '../api/queries'
 import { AnalysisTable } from '../components/AnalysisTable'
 import { EmptyAnalyses, ErrorState, formatCount, LoadState, NewAnalysisLink, PageHeading } from '../components/ui'
 
-export function Analyses() {
+export function Analyses({ investigate = false }: { investigate?: boolean }) {
   const history = useInfiniteQuery({
     queryKey: [...analysesKey, 'history'],
     queryFn: ({ pageParam, signal }) => api.list(null, pageParam, signal),
@@ -14,11 +14,13 @@ export function Analyses() {
   })
   const items = history.data?.pages.flatMap((page) => page.items) ?? []
   return <>
-    <PageHeading title="Analysis history" description="Review HDFS analyses saved by the local backend." action={<NewAnalysisLink />} />
+    <PageHeading title={investigate ? 'Investigate' : 'Analysis history'}
+      description={investigate ? 'Choose a completed upload to inspect its block sessions.' : 'Review HDFS analyses saved by the local backend.'}
+      action={<NewAnalysisLink />} />
     <section className="panel" aria-labelledby="history-title">
       <div className="panel-heading"><div><h2 id="history-title">Saved analyses</h2><p>Newest first · Counts reflect model predictions</p></div></div>
       {history.isPending ? <LoadState label="Loading analysis history…" /> : <>
-        {items.length ? <AnalysisTable items={items} /> : !history.isError && <EmptyAnalyses />}
+        {items.length ? <AnalysisTable items={items} investigate={investigate} /> : !history.isError && <EmptyAnalyses />}
         {history.isError && <ErrorState title={history.isFetchNextPageError ? 'Could not load more analyses' : 'Analysis history unavailable'} detail={history.error.message}
           retry={() => void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch())} />}
         {items.length > 0 && <div className="table-footer">

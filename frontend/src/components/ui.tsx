@@ -72,8 +72,8 @@ export function Metric({ label, value, detail, tone }: { label: string; value: s
   return <div className="metric"><dt>{label}</dt><dd className={tone}>{value}</dd>{detail && <dd className="metric-detail">{detail}</dd>}</div>
 }
 
-export function OpenAnalysis({ id, filename }: { id: string; filename: string }) {
-  return <Link className="icon-button open-link" to={`/analyses/${id}`} aria-label={`Open analysis ${filename}`} title="Open analysis">
+export function OpenAnalysis({ to, filename }: { to: string; filename: string }) {
+  return <Link className="icon-button open-link" to={to} aria-label={`Open analysis ${filename}`} title="Open analysis">
     <ArrowUpRight size={17} aria-hidden="true" />
   </Link>
 }

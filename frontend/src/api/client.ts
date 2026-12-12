@@ -1,4 +1,5 @@
 import type { AnalysisAccepted, AnalysisList, AnalysisSummary, ErrorResponse, Health, ModelMetadata } from './types'
+import type { CursorPage, EvaluationReport, EvidenceFilters, EvidencePage, PredictionRequest, PredictionResponse, SessionDetail, SessionFilters, SessionSummary } from './investigationTypes'
 
 type ObjectData = Record<string, unknown>
 type Guard = (value: unknown) => boolean
@@ -12,10 +13,14 @@ const date: Guard = (value) => typeof value === 'string' && Number.isFinite(Date
 const id: Guard = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const nullable = (guard: Guard): Guard => (value) => value === null || guard(value)
 const literal = (...allowed: unknown[]): Guard => (value) => allowed.includes(value)
+const listOf = (guard: Guard): Guard => (value) => Array.isArray(value) && value.every(guard)
+const boolean: Guard = (value) => typeof value === 'boolean'
 const shape = (fields: Record<string, Guard>): Guard => (value) => object(value) &&
   Object.entries(fields).every(([key, guard]) => guard(value[key]))
 
 export const isAnalysisId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value)
+export const isBlockId = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 128 && /^blk_-?[0-9]+$/.test(value)
 
 const analysisModel = {
   bundle_id: id, feature_schema_id: id, threshold: fraction,
@@ -36,10 +41,11 @@ const analysis = shape({
   diagnostics: nullable(diagnostics), processing_seconds: nullable(numeric), warnings: strings,
   failure_code: nullable(string),
 })
-const evaluation = shape({
+const evaluationFields = {
   rows: count, average_precision: nullable(fraction), roc_auc: nullable(fraction), precision: fraction,
   recall: nullable(fraction), f1: fraction, false_positive_rate: nullable(fraction), tp: count, tn: count, fp: count, fn: count,
-})
+}
+const evaluation = shape(evaluationFields)
 const model = shape({
   ...analysisModel,
   model_name: string, model_type: literal('logistic_regression'), model_version: id, experiment_id: id,
@@ -50,7 +56,65 @@ const model = shape({
   validation: evaluation, test: evaluation, limitations: strings,
 })
 
-const errorEnvelope = shape({ error: shape({ code: string, message: string, details: Array.isArray }) })
+const cursor = nullable((value) => typeof value === 'string' && value.length > 0 && value.length <= 90)
+const label = literal('normal', 'anomalous')
+const session = {
+  analysis_id: isAnalysisId, session_id: string, first_observed_timestamp: date, last_observed_timestamp: date,
+  eligible_event_count: count, distinct_template_count: count, unknown_template_event_count: count,
+  score: nullable(fraction), label: nullable(label), status: literal('scorable', 'unscorable'), warnings: strings,
+}
+const template = { template_id: id, component: string, normalized_template: string, description_truncated: boolean }
+const associations = { associated_block_ids: strings, association_count: count, associations_truncated: boolean }
+const sessionDetail = shape({
+  ...session, source_sha256: id, source_bytes: count, parser_version: string, normalization_version: string,
+  model: shape(analysisModel), observed_duration_seconds: numeric, first_eligible_timestamp: nullable(date),
+  last_eligible_timestamp: nullable(date), severity_counts: (value) => object(value) && Object.values(value).every(count),
+  templates: listOf(shape({ ...template, event_count: count, known: nullable(boolean) })), next_template_cursor: cursor,
+  excluded_evidence_count: count, multi_block_evidence: listOf(shape({ ...associations, line_number: count })),
+  coverage_limitations: strings,
+})
+const evidence = shape({
+  ...associations, record_id: count, line_number: count, byte_offset: count, raw_length: count,
+  parse_status: literal('parsed', 'failed'), timestamp: nullable(date), severity: nullable(string),
+  template: nullable(shape(template)), eligible: boolean,
+  exclusion_reason: nullable(literal('no_block', 'multiple_blocks', 'empty_record', 'malformed_header',
+    'invalid_timestamp', 'decoding_error', 'record_too_long')),
+  raw_text_preview: string, preview_bytes: count, preview_truncated: boolean,
+})
+const evidencePage = shape({
+  analysis_id: isAnalysisId, source_sha256: id, items: listOf(evidence), next_cursor: cursor,
+  returned_preview_bytes: count, retrieval: shape({ records_read: count, logical_bytes_read: count, read_calls: count }),
+})
+const partition = shape({ ...evaluationFields, normals: count, anomalies: count, prevalence: nullable(fraction) })
+const comparison = shape({
+  protocol: literal('chronological_v1', 'stratified_v1'), model_id: string, experiment_id: id, roles: strings,
+  feature_configuration: literal('A', 'B', 'C'),
+  decision_policy: shape({ kind: literal('score_gte', 'always_normal'),
+    threshold: nullable((value) => typeof value === 'number' && Number.isFinite(value)) }),
+  validation: partition, test: partition, subgroups: shape({ seen: partition, unseen: partition }),
+})
+const scoreSemantics = {
+  decision_rule: literal('score_gte'), score_kind: literal('anomaly_score'),
+  score_orientation: literal('higher_is_more_anomalous'), score_calibrated: literal(false),
+}
+const report = shape({
+  ...scoreSemantics, source: literal('published_benchmark'), evaluation_id: id, protocol: literal('chronological_v1'),
+  bundle_id: id, plan_id: id, experiment_id: id, feature_schema_id: id, model_name: string,
+  model_type: literal('logistic_regression'), feature_configuration: literal('A'), threshold: fraction,
+  class_mapping: shape({ Normal: literal(0), Anomaly: literal(1) }), limitations: strings,
+  validation: partition, test: partition, comparisons_status: literal('available', 'unavailable', 'invalid'),
+  comparisons: nullable(listOf(comparison)),
+})
+const prediction = shape({
+  ...scoreSemantics, schema_version: literal('1', '2'), session_id: isBlockId, score: fraction, threshold: fraction, label,
+  bundle_id: id, model_version: id, feature_schema_id: id, feature_schema_version: count,
+  parser_version: string, normalization_version: string, eligible_event_count: count,
+  unknown_template_event_count: count, unknown_template_count: count, unknown_template_event_proportion: fraction,
+  limitations: strings,
+})
+const errorEnvelope = shape({ error: shape({ code: string, message: string, details: listOf(shape({
+  location: listOf((value) => string(value) || count(value)), code: string,
+})) }) })
 const messages: Record<string, string> = {
   network: 'Could not reach the LogIntel API. Check that the local backend is running and the browser origin is allowed.',
   unexpected_response: 'The API returned an unexpected response. Check the API base URL and backend version.',
@@ -58,7 +122,7 @@ const messages: Record<string, string> = {
   analysis_unavailable: 'Saved analyses are unavailable. Check the local analysis storage configuration.',
   analysis_not_found: 'This analysis could not be found in local storage.',
   analysis_busy: 'The backend is processing another upload. Check analysis history before trying again.',
-  request_too_large: 'The upload exceeds the backend’s request limit.',
+  request_too_large: 'The request exceeds the backend’s byte limit. Use a smaller input.',
   file_too_large: 'The file exceeds the backend’s file-size limit.',
   empty_file: 'Select an HDFS log with at least one record.',
   unsupported_log: 'Choose an uncompressed HDFS text log with supported records.',
@@ -70,10 +134,24 @@ const messages: Record<string, string> = {
   too_many_lines: 'The log exceeds the backend’s physical record limit. Choose a smaller extract.',
   too_many_sessions: 'The log exceeds the backend’s block session limit. Choose a smaller extract.',
   too_many_associations: 'The log exceeds the backend’s evidence association limit. Choose a smaller extract.',
+  session_not_found: 'This block is absent from the saved analysis.',
+  analysis_not_completed: 'Investigation is available after the analysis completes.',
+  evidence_unavailable: 'The saved evidence is unavailable or inconsistent. Check the local source and evidence index.',
+  invalid_cursor: 'This page cursor does not match the current view. Return to the first page.',
+  page_size_limit: 'The page exceeds the backend’s configured size limit.',
+  invalid_json: 'The backend received malformed JSON.',
+  incomplete_session: 'The caller must confirm completeness with complete: true.',
+  invalid_timestamps: 'Use ordered timestamps. Schema 1 requires an explicit UTC offset. Schema 2 requires matching timestamp forms.',
+  invalid_membership: 'Every event must belong exclusively to the request’s block ID.',
+  incompatible_versions: 'Use the parser and normalization versions shown in the model inspector.',
+  duplicate_counts: 'Each template ID and severity must appear once in its frequency list.',
+  count_mismatch: 'Each frequency list must add up to the eligible event count.',
+  too_many_events: 'The session exceeds the backend’s structured event limit.',
 }
 
 export class ApiError extends Error {
-  constructor(public readonly code: string, public readonly status: number | null) {
+  constructor(public readonly code: string, public readonly status: number | null,
+    public readonly details: ErrorResponse['error']['details'] = []) {
     super(Object.hasOwn(messages, code) ? messages[code] : 'The backend could not complete this request. Check the local service and try again.')
     this.name = 'ApiError'
   }
@@ -81,10 +159,12 @@ export class ApiError extends Error {
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || 'http://127.0.0.1:8000/api/v1').replace(/\/+$/, '')
 
-async function request<T>(path: string, guard: Guard, options?: RequestInit): Promise<T> {
+type RequestOptions = Omit<RequestInit, 'headers'> & { headers?: Record<string, string> }
+
+async function request<T>(path: string, guard: Guard, options?: RequestOptions): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${baseUrl}${path}`, { ...options, headers: { Accept: 'application/json' } })
+    response = await fetch(`${baseUrl}${path}`, { ...options, headers: { Accept: 'application/json', ...options?.headers } })
   } catch (error) {
     if (options?.signal?.aborted) throw error
     throw new ApiError('network', null)
@@ -92,12 +172,22 @@ async function request<T>(path: string, guard: Guard, options?: RequestInit): Pr
 
   const body: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {
-    const code = errorEnvelope(body) ? (body as ErrorResponse).error.code : 'unexpected_response'
-    throw new ApiError(code, response.status)
+    const error = errorEnvelope(body) ? (body as ErrorResponse).error : undefined
+    throw new ApiError(error?.code ?? 'unexpected_response', response.status, error?.details)
   }
   if (!guard(body)) throw new ApiError('unexpected_response', response.status)
   return body as T
 }
+
+function withParams(path: string, filters: object) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value != null) params.set(key, String(value))
+  }
+  return params.size ? `${path}?${params}` : path
+}
+
+const investigationPath = (analysisId: string) => `/analyses/${encodeURIComponent(analysisId)}`
 
 export const api = {
   health: (signal?: AbortSignal) => request<Health>('/health', shape({
@@ -121,4 +211,16 @@ export const api = {
       analysis_id: isAnalysisId, status: literal('completed'), status_url: string,
     }), { method: 'POST', body })
   },
+  sessions: (analysisId: string, filters: SessionFilters, page: string | null, signal?: AbortSignal) =>
+    request<CursorPage<SessionSummary>>(withParams(`${investigationPath(analysisId)}/sessions`, { ...filters, cursor: page }),
+      shape({ items: listOf(shape(session)), next_cursor: cursor }), { signal }),
+  session: (analysisId: string, sessionId: string, page: string | null, signal?: AbortSignal) =>
+    request<SessionDetail>(withParams(`${investigationPath(analysisId)}/sessions/${encodeURIComponent(sessionId)}`,
+      { template_cursor: page }), sessionDetail, { signal }),
+  logs: (analysisId: string, filters: EvidenceFilters, page: string | null, signal?: AbortSignal) =>
+    request<EvidencePage>(withParams(`${investigationPath(analysisId)}/logs`, { ...filters, cursor: page }), evidencePage, { signal }),
+  evaluation: (signal?: AbortSignal) => request<EvaluationReport>('/evaluation', report, { signal }),
+  predict: (payload: PredictionRequest) => request<PredictionResponse>('/predict', prediction, {
+    method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' },
+  }),
 }

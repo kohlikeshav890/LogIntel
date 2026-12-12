@@ -1,6 +1,6 @@
 # LogIntel React workspace
 
-The local workspace provides an overview of the verified detector and its offline benchmark, a single-file HDFS upload, saved analysis history, and summaries of predicted sessions and physical-record coverage.
+The local workspace provides HDFS upload, saved analysis and block investigation, indexed evidence, the verified offline benchmark, model inspection, and structured prediction.
 
 ## Install and run
 
@@ -37,11 +37,32 @@ Set overrides in `frontend/.env.local` using `frontend/.env.example` and restart
 | `/analyses` | Saved results in catalog order, with cursor-based loading and persisted session and source fields. |
 | `/analyses/new` | Pick or drop one uncompressed HDFS text log, validate practical constraints, upload it, and open its summary. |
 | `/analyses/:analysisId` | Saved status, source size, timestamps, processing duration, model provenance, predictions, and coverage. |
+| `/investigate` | Choose a completed upload from the saved analysis catalog. |
+| `/analyses/:analysisId/sessions` | Server-filtered block list with stored decisions, counts, warnings, and cursor pagination. |
+| `/analyses/:analysisId/sessions/:sessionId` | Exact score and threshold, session coverage, severity and template frequencies, provenance, and evidence links. |
+| `/analyses/:analysisId/logs` | Indexed HDFS record previews, including analysis-wide, block-specific, and template-specific views. |
+| `/evaluation` | Published primary validation and test metrics, confusion matrix, separate protocol comparisons and pattern subgroups when available. |
+| `/model` | Active model metadata, exact scoring rules, limitations, and copyable artifact identities. |
+| `/predict` | Explicit structured prediction submission using event or aggregate JSON. |
 | Other paths | Page unavailable with a route back to overview. |
 
 The app shell owns the responsive navigation and service badges. `src/api` contains TypeScript types maintained alongside the FastAPI schemas, runtime checks for expected JSON, fixed user-facing error messages, and shared query options. TanStack Query caches GET results for 15 seconds, refetches stale data on normal navigation or window focus, and passes abort signals to reads. The history forwards the server cursor directly. The mutation sends one multipart `file` and lets the browser set the boundary. The request stays open until the backend returns HTTP 202 with `status: completed` and the analysis ID. The client invalidates recent and history queries, then opens the returned ID. A failed or interrupted request links to history because the response can be lost after the backend saves a result. There is no scheduled polling, retry for uploads, or progress estimate. [API integration details](investigation_api.md)
 
 The UI uses Tailwind CSS, shared components, dark navy surfaces, blue actions, teal successful states, coral anomaly states, and amber coverage states. Tables scroll within their own region on narrow screens. Recharts renders session and physical-record composition, with text counts alongside both charts. A physical record contributes to exactly one of eligible events, parse failures, no-block records, or multi-block records. A multi-block evidence association can link several blocks without adding predictive events. Unknown templates are a coverage diagnostic for eligible events. Session output follows the stored decisions, and the anomaly proportion uses scored blocks as its denominator. The interface shows uncalibrated score semantics and distinguishes uploaded predictions from the held-out benchmark. [Counting semantics](analysis_storage.md)
+
+## Session and evidence investigation
+
+Open **Investigate sessions** on a completed analysis, or use **Investigate** in the sidebar to select an upload. Filter by all sessions, predicted anomalies, predicted normal, unscorable, or exact block ID. Sort by score, eligible event count, or last observed timestamp in either direction. The backend orders tied values by ascending block ID and places null scores last. Use **Next page** and **First page** or browser Back. Applying filters resets pagination. The browser URL carries applied filters and opaque cursors, so a saved view can be reopened against the same analysis.
+
+Select a block to inspect its exact score, decision, threshold, timestamps, frequencies, and provenance. HDFS observed timestamps preserve their source wall time. An unscorable block has no stored score or class. Template pages follow canonical ID order. The frequency chart shows up to six of the most frequent templates on the current page and the table retains every entry on that page. Frequencies measure eligible events. Template coverage and record exclusions are separate diagnostics.
+
+**Raw evidence** opens the analysis-wide explorer. Session and template links preload exact filters. The endpoint applies block ID, template ID, severity, parse status, predictive eligibility, and exclusion reason filters together. Records appear in physical source order with bounded UTF-8 previews. Copy copies the text preview. It may contain replacement characters or end before the original bytes do. Expand row details for byte offsets, normalized template and component, and associated blocks. Association displays and template descriptions can also be truncated. [Investigation contract and limits](investigation_api.md)
+
+## Model evaluation and prediction
+
+**Evaluation** reads the published benchmark from the active bundle and optional verified comparison release. It displays validation and test metrics, a partition-selectable confusion matrix, and accuracy derived from correct decisions divided by the reported partition size. The comparison selector keeps chronological and stratified candidates on their own test populations. The pattern tables carry support and prevalence. Unseen exact event-count patterns can use known templates. Expand **Methodology and limitations** for training-only fitting, validation selection and frozen thresholds, within-protocol test evaluation, population overlap, recurrence, and label limitations. A bundle-only installation retains its primary validation and test results. [Final evaluation methodology](final_evaluation.md)
+
+**Model inspector** reports the active detector's feature configuration, vocabulary, score orientation, calibration, frozen threshold, artifact IDs, and limitations. **Structured prediction** starts with a synthetic schema 1 event example. Edit the JSON and submit explicitly. Schema 1 uses ordered timestamps with offsets and single-block messages. Schema 2 needs parser and normalization versions from the model inspector, eligible timestamp bounds, canonical template counts, severity counts, and a caller assertion of completeness. Each count list must add up to the eligible event count. The result reports the exact score, frozen threshold, returned classification, unknown-template diagnostics, and bundle and feature-schema identity. The prediction request creates no saved analysis or evidence. [Structured request examples](investigation_api.md#structured-prediction)
 
 ## Installed frontend versions
 
@@ -65,10 +86,18 @@ npm.cmd run lint
 npm.cmd run build
 ```
 
-Run the API against the verified bundle and start Vite. For an isolated check, set `LOGINTEL_ANALYSIS_STORAGE_DIR` to a new directory outside the repository, OneDrive, and frozen artifacts before starting the API. Set `LOGINTEL_DEFAULT_PAGE_SIZE=1` to exercise cursor pagination with two saved uploads. Use the Task 4.2 training trace, or reproduce it using the selection described in the [analysis storage guide](analysis_storage.md#local-verification-on-11-december-2026). In the browser, choose the 9,935-byte HDFS trace, start analysis, and verify 69 eligible records and six scored blocks with three normal and three anomalous predictions. Refresh the summary, find the upload in history, and open it again. With Vite still running, stop the API and refresh overview to verify the offline badge and retry action. Restart against the same storage directory and open the saved summary again.
+For an isolated browser check, use these PowerShell settings before starting the API.
+
+```powershell
+$env:LOGINTEL_ANALYSIS_STORAGE_DIR = Join-Path $env:TEMP ('logintel-ui-check-' + [guid]::NewGuid())
+$env:LOGINTEL_DEFAULT_PAGE_SIZE = '2'
+.\.venv\Scripts\python.exe -m logintel.api
+```
+
+Use the Task 4.2 training trace, or reproduce its selection using the [analysis storage guide](analysis_storage.md#local-verification-on-11-december-2026). Upload the 9,935-byte trace, then open **Investigate sessions** and filter to **Predicted anomalies**. Expect three anomalous sessions over two pages. Open a block and follow a template's **View records** link. The severity and full template frequencies should both sum to the eligible-event count. For schema 2 parity, submit the saved counts, parser and normalization versions, and eligible timestamp bounds for a known complete sample. Compare the exact score and decision with session detail. Check both evaluation protocols and the model inspector. Stop FastAPI and refresh to check the offline state. Start a second local run from a root with only the four trusted bundle files to check the comparison-unavailable state.
 
 Browser screenshots, temporary profiles, fixture extracts, and the isolated verification catalog are private under the Codex visualization directory outside this checkout. `PROGRESS.md` records the observed verification results.
 
 ## Current scope
 
-This is a loopback single-user workspace. The backend accepts HDFS text with separate limits for bytes, records, blocks, associations, and storage. A partial log can omit earlier or later events, even when all observed records are eligible. The frontend has aggregate predictions and coverage. Detailed session investigation, raw evidence, the full model evaluation dashboard, and structured prediction UI remain future routes. EvidenceCore has a planned navigation entry. Its future view needs an implemented retrieval service with signed contributions, selected evidence, omitted contribution bounds, decision-sufficiency and certificate verification data, and measured retrieval comparisons.
+This is a loopback single-user workspace. The backend accepts HDFS text with separate limits for bytes, records, blocks, associations, and storage. A partial log can omit earlier or later events, even when all observed records are eligible. EvidenceCore has a planned navigation entry and a dedicated `EvidenceCorePlan` section in session detail. Its future view needs a verified retrieval service with signed contributions, selected evidence, omitted contribution bounds, decision-sufficiency and certificate verification data, and measured retrieval comparisons.

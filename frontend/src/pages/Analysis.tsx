@@ -6,6 +6,7 @@ import { analysisQuery } from '../api/queries'
 import type { AnalysisDiagnostics, AnalysisSummary } from '../api/types'
 import { DateTime, ErrorState, formatBytes, formatCount, formatPercent, LoadState, Metric, missing, PageHeading, Status } from '../components/ui'
 import { ClassificationChart, EligibilityChart } from '../features/analyses/Charts'
+import { evidencePath, sessionPath } from '../features/investigation/shared'
 
 function Results({ data }: { data: AnalysisDiagnostics }) {
   return <>
@@ -65,7 +66,13 @@ function Details({ id }: { id: string }) {
   const result = query.data
   const data = result.status === 'completed' ? result.diagnostics : null
   return <>
-    <PageHeading title={result.display_filename} description="HDFS analysis summary" action={<Status status={result.status} />} />
+    <PageHeading title={result.display_filename} description="HDFS analysis summary" action={<div className="action-row">
+      <Status status={result.status} />
+      {result.status === 'completed' && <>
+        <Link className="button primary" to={sessionPath(id)}><ScanSearch size={16} aria-hidden="true" /> Investigate sessions</Link>
+        <Link className="button secondary" to={evidencePath(id)}><FileText size={16} aria-hidden="true" /> Raw evidence</Link>
+      </>}
+    </div>} />
     <section className="panel metadata" aria-label="Analysis metadata">
       <div className="identity"><FileText size={17} aria-hidden="true" /><span>Analysis ID</span><code>{result.analysis_id}</code></div>
       <dl className="metadata-grid">
@@ -81,7 +88,6 @@ function Details({ id }: { id: string }) {
           : <ErrorState title="Completed analysis has no diagnostics" detail="Refresh the summary to check the persisted results." retry={() => void query.refetch()} />}</div>
       <Provenance result={result} />
     </>}
-    {data && <section className="panel planned-panel"><span className="icon-box"><ScanSearch size={19} aria-hidden="true" /></span><div><h2>Session investigation</h2><p>Planned · Inspect individual block predictions and their indexed raw log evidence.</p></div></section>}
   </>
 }
 

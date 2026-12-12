@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Boxes, ChevronRight, ClipboardList, Cpu, Database, LayoutDashboard, Menu, ScanSearch, X } from 'lucide-react'
+import { Activity, Boxes, ChevronRight, ClipboardList, Cpu, Database, LayoutDashboard, Menu, ScanSearch, Terminal, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { ApiError } from '../api/client'
@@ -10,11 +10,12 @@ const sections = [
   { name: 'Workspace', items: [
     { name: 'Overview', icon: LayoutDashboard, url: '/' },
     { name: 'Analyses', icon: ClipboardList, url: '/analyses' },
-    { name: 'Investigate', icon: ScanSearch },
+    { name: 'Investigate', icon: ScanSearch, url: '/investigate' },
   ] },
   { name: 'Research', items: [
-    { name: 'Evaluation', icon: Activity },
-    { name: 'Model', icon: Cpu },
+    { name: 'Evaluation', icon: Activity, url: '/evaluation' },
+    { name: 'Model', icon: Cpu, url: '/model' },
+    { name: 'Structured predict', icon: Terminal, url: '/predict' },
     { name: 'EvidenceCore', icon: Boxes },
   ] },
 ]
@@ -52,7 +53,7 @@ export function Shell() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [pathname])
   const nested = pathname.startsWith('/analyses/')
-  const page = pathname === '/' ? 'Overview' : pathname === '/analyses' ? 'Analyses' : pathname === '/analyses/new' ? 'New analysis' : nested ? 'Summary' : 'Page unavailable'
+  const page = breadcrumb(pathname)
 
   return <div className="app-shell">
     <a className="skip-link" href="#main-content">Skip to content</a>
@@ -89,4 +90,20 @@ export function Shell() {
       <main ref={main} className="container" id="main-content" tabIndex={-1}><Outlet /></main>
     </div>
   </div>
+}
+
+function breadcrumb(pathname: string) {
+  switch (pathname) {
+    case '/': return 'Overview'
+    case '/analyses': return 'Analyses'
+    case '/analyses/new': return 'New analysis'
+    case '/investigate': return 'Investigate'
+    case '/evaluation': return 'Evaluation'
+    case '/model': return 'Model inspector'
+    case '/predict': return 'Structured prediction'
+  }
+  if (/^\/analyses\/[^/]+\/sessions\/[^/]+$/.test(pathname)) return 'Session investigation'
+  if (pathname.endsWith('/sessions')) return 'Session explorer'
+  if (pathname.endsWith('/logs')) return 'Raw evidence'
+  return /^\/analyses\/[^/]+$/.test(pathname) ? 'Summary' : 'Page unavailable'
 }

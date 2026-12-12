@@ -122,11 +122,11 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) for the system overview, HDFS upload, saved analysis history, and per-analysis coverage summary. See [frontend setup and verification](docs/frontend.md).
+Open [http://localhost:5173](http://localhost:5173) for HDFS upload, saved analyses, block investigation, indexed log previews, benchmark evaluation, model metadata, and structured prediction. See [frontend setup and verification](docs/frontend.md).
 
 ## Architecture
 
-The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, offline CPU training, and a versioned FastAPI backend with persistent upload analysis. The React workspace connects to the existing API. Detailed session investigation, explainability views, and Sentinel integration remain planned.
+The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, offline CPU training, and a versioned FastAPI backend with persistent upload analysis. The React workspace covers investigation, evidence browsing, and the published benchmark. EvidenceCore is a proposed research extension, and Sentinel integration remains planned.
 
 See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [API contract](API_CONTRACT.md), [9–15 December roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
 
