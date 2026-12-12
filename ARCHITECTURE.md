@@ -77,11 +77,11 @@ The separate final evaluator verifies the frozen plan before loading test data. 
 
 Investigation joins bounded SQLite pages with source prefixes read through one verified index and file handle per evidence page. Structured prediction and investigation run on worker threads. The evaluation route serves cached metadata projected from the verified bundle and the optional checksummed comparison JSON. The evaluation sidecars and benchmark dataset are unnecessary for serving. See the [investigation API guide](docs/investigation_api.md).
 
-## Offline EvidenceCore research
+## EvidenceCore investigation
 
-EvidenceCore is an offline investigation package. It reconciles the original index and score, acquires guarded raw-byte evidence and independently replays an exact deployed-score proof for a bounded deletion domain. The CLI accepts completed analyses and uses the frozen local bundle. See the [offline verification guide](docs/evidencecore.md).
+The shared EvidenceCore package reconciles the original index and score, acquires guarded raw-byte evidence and independently replays an exact deployed-score proof for a bounded deletion domain. Both the CLI and FastAPI use this engine with completed analyses and the frozen local bundle. FastAPI runs the blocking workflow on a worker thread under one investigation slot, with mutual exclusion for active uploads. The typed response projects up to 24 record references and summarized proof and execution receipts. See the [EvidenceCore guide](docs/evidencecore.md).
 
-The session detail route has a dedicated `EvidenceCorePlan` component and planned sidebar entry. A future evidence and certificate view can replace that component once a verified API is available. Frequency and raw-evidence views use stored counts and indexed records.
+The React session detail panel starts a TanStack Query mutation on explicit submission and keeps its response scoped to its analysis and block. Selected record links open the existing raw evidence route with exact session and physical line filters. Signed contributions reuse the fitted products for the original full feature row and appear separately from the certified proof.
 
 ## Memory and integration
 

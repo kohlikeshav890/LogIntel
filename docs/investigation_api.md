@@ -11,6 +11,7 @@ The default base URL is `http://127.0.0.1:8000/api/v1`. The FastAPI schemas are 
 | GET | `/analyses/{analysis_id}` | None | Lifecycle `running`, `completed`, or `failed`. Diagnostics and prediction counts are populated on completion. |
 | GET | `/analyses/{analysis_id}/sessions` | Session filters and sort | Cursor page of persisted predictions, timestamps, counts, and warnings. |
 | GET | `/analyses/{analysis_id}/sessions/{session_id}` | `template_limit`, `template_cursor` | Session detail with its stored score, source and model provenance, template counts and multi-block references. |
+| POST | `/analyses/{analysis_id}/sessions/{session_id}/evidencecore` | JSON `trust` and `budget` | Verified certificate summary or typed investigation outcome. |
 | GET | `/analyses/{analysis_id}/logs` | Evidence filters | Source-ordered cursor page of indexed records and bounded raw-text previews. |
 | POST | `/predict` | Versioned JSON | One structured prediction using the active frozen model. |
 | GET | `/evaluation` | None | Published benchmark metrics and optional comparisons. |
@@ -27,7 +28,7 @@ Use `next_cursor` to continue a list, and replace it after each page. Analysis l
 | --- | --- | --- |
 | Sessions | `label=all|normal|anomalous|unscorable`, exact `session_id`, `sort=score|event_count|observed_timestamp`, `direction=asc|desc`, `limit`, `cursor` | Score descending by default. Observed timestamp means the latest observed timestamp. Null scores sort last, and ties use ascending block ID. |
 | Session detail | `template_limit`, `template_cursor` | Templates ordered by canonical ID. Each page returns `next_template_cursor`. Multi-block evidence shows up to ten associated lines. |
-| Raw logs | Exact `session_id`, canonical `template_id`, exact `severity`, `parse_status=parsed|failed`, `eligible=true|false`, `exclusion_reason`, `limit`, `cursor` | Records ordered by physical line ascending. Filters combine with AND. |
+| Raw logs | Exact `session_id` and `record_id`, canonical `template_id`, exact `severity`, `parse_status=parsed|failed`, `eligible=true|false`, `exclusion_reason`, `limit`, `cursor` | Records ordered by physical line ascending. Filters combine with AND. |
 
 `exclusion_reason` accepts `no_block`, `multiple_blocks`, `empty_record`, `malformed_header`, `invalid_timestamp`, `decoding_error`, and `record_too_long`. Filter multi-block evidence with the selected block ID and `exclusion_reason=multiple_blocks`. The session detail's `excluded_evidence_count` counts associated excluded records. A failed parse has no reliable block association and appears in the analysis-wide log list.
 
@@ -36,6 +37,31 @@ An unscorable block has null `score`, `label`, and eligible timestamp bounds. Th
 Evidence has a one-based `record_id` equal to its physical line number, a zero-based `byte_offset`, and an exact original `raw_length` that includes any line ending. Failed parses have null timestamp, severity and template. Eligible lines have null exclusion reason. Association previews include up to 100 block IDs of at most 128 characters each, with the full association count and a truncation flag. IDs used as session filters or path values accept up to 128 characters. The local database retains the full association set.
 
 Previews decode a source-byte prefix as UTF-8 with replacement characters for incomplete or invalid sequences. CRLF and LF are preserved in the decoded text. `preview_bytes` counts original source bytes, and `preview_truncated` applies to the byte prefix. Any replacement characters and JSON escaping can change the wire size. A page opens the pinned evidence index and its source once. Each range is checked against the file length, original modification time, neighboring indexed offsets, and physical boundaries. The SHA-256 checked at ingestion binds the source to its index. Direct reads rely on trusted local write control, with a whole-source verification helper available for deliberate integrity checks. `retrieval` counts records, logical bytes read, and Python read calls, including boundary probes. OS caching and buffered reads affect physical I/O.
+
+## EvidenceCore
+
+POST to the completed session's `evidencecore` action with an uncompressed `application/json` body of up to 1,024 bytes. FastAPI counts actual streamed bytes before parsing. Both fields are required and extra keys are rejected.
+
+```json
+{"trust":"whole-source-hash","budget":"budgeted"}
+```
+
+The allowlist is `trusted-local` or `whole-source-hash` for `trust` and `standard` or `budgeted` for `budget`. Standard uses the offline profile. Budgeted applies 8 KiB, eight source reads and sixteen selected records per generation or replay phase. Whole-source hashing is charged to each phase. The offline numerical, planner, metadata and witness bounds are unchanged. One investigation can run at a time, with mutual exclusion between EvidenceCore and active uploads. The local request stays open for worker-thread processing. Navigating away or cancelling in the browser can leave the worker running until it finishes.
+
+HTTP 200 uses a discriminated `status` and echoes `analysis_id`, `session_id`, `trust` and `budget`. Responses carry `Cache-Control: no-store`.
+
+| Certified response field | Meaning |
+| --- | --- |
+| `witness_id`, `binding` | Canonical offline semantic identity, source SHA-256 and byte length, bundle and feature schema IDs, and pinned numerical evaluator and runtime. |
+| `prediction` | Original score and threshold as decimal JSON numbers and exact hexadecimal encodings, predicted class, and exact full-row parity. |
+| `evidence` | `index_only`, `partial` or `full`, true eligible/selected/omitted counts and selected bytes, and up to 24 references in source order. Each reference includes line, offset, length, raw SHA-256, template and column. `references_truncated` indicates additional selected references. |
+| `proof` | Exact real-product reference logit endpoints, verified deployed-score interval in decimal and hex, method, number of admitted completions, and verified independent backend replay. |
+| `execution` | Generation and replay may each include actual logical bytes, read calls, hashing bytes and calls, scorer rows and elapsed nanoseconds. Combined bytes, planning/total time and a nullable fallback reason describe the run. A fallback reason on a failed outcome means the fallback path was attempted, which may stop at preflight. |
+| `contributions` | Up to six positive and six negative fitted products for the original row, with known-template descriptions and counts. Includes the unknown column, intercept, the rounded display of the exact-product reconstruction, the actual deployed logit and their exact-product distance and parity. This attribution is separate from the certificate. |
+
+`integrity_failure`, `unsupported_input`, `unscorable`, `budget_exhausted`, `numerical_ambiguity` and `insufficient_evidence` return a sanitized message and available execution measurements. A successful outcome requires actual backend replay. An unstarted phase or unmeasured time is null. The HTTP summary exposes at most 24 selected references and the CLI provides the complete private witness. A reference can open `/logs?session_id=blk_6301&record_id=1` for the exact decoded preview.
+
+Route-level errors use the existing envelope. Missing analysis or session returns 404, incomplete analysis 409, oversized body 413, unsupported request media 415, invalid fields 422 and busy resources 429. A corrupted trusted index or source produces the typed integrity failure when identified by EvidenceCore. See the [trust model, proof scope, and local reproduction](evidencecore.md).
 
 ## Structured prediction
 

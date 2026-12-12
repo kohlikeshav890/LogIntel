@@ -198,6 +198,22 @@ class CountScorer:
             terms[index] = self.weights[index] * Fraction.from_float(float(value))
         return tuple(terms)
 
+    def full_attribution(self) -> dict | None:
+        """Describe the original row using the already reconciled fitted products."""
+        exact = self.intercept + sum(self.high)
+        try:
+            deployed = float(self.model.pipeline.decision_function(count_row(self.ceiling))[0])
+        except (ValueError, FloatingPointError):
+            return None
+        if not isfinite(deployed):
+            return None
+        difference = abs(Fraction.from_float(deployed) - exact)
+        return {
+            "terms": [(count, float(delta)) for count, delta in zip(self.ceiling, self.high, strict=True)],
+            "intercept": float(self.intercept), "reconstructed_logit": float(exact), "deployed_logit": deployed,
+            "absolute_logit_difference": float(difference), "exact_logit_parity": difference == 0,
+        }
+
     def real_bounds(self, lower: Sequence[int]) -> tuple[Fraction, Fraction]:
         completion_count(lower, self.ceiling, 0)
         low = self.contributions(lower)

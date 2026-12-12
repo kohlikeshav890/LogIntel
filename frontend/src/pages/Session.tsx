@@ -5,7 +5,7 @@ import type { SessionDetail } from '../api/investigationTypes'
 import type { AnalysisSummary } from '../api/types'
 import { CursorControls, ExactValue, Field, ObservedTime, PredictionPill, useResetPage } from '../components/Inspection'
 import { ErrorState, formatCount, LoadState, PageHeading, Pill } from '../components/ui'
-import { EvidenceCorePlan } from '../features/investigation/EvidenceCorePlan'
+import { EvidenceCorePanel } from '../features/investigation/EvidenceCorePanel'
 import { CompletedAnalysis, evidencePath, InvestigationError, sessionPath, warningText } from '../features/investigation/shared'
 
 function FrequencyList({ entries, label }: { entries: { id: string; label: string; count: number }[]; label: string }) {
@@ -81,6 +81,7 @@ function SessionView({ analysis, block }: { analysis: AnalysisSummary; block: st
     <PageHeading title={block} description={analysis.display_filename} action={<div className="action-row">
       <Link className="button secondary" to={sessionPath(id)}>Session explorer</Link>
       <Link className="button primary" to={evidencePath(id, { session_id: block })}>Raw evidence for this session</Link>
+      <a className="button secondary" href="#evidencecore">EvidenceCore</a>
     </div>} />
     {query.isPending ? <div className="panel"><LoadState label="Loading session investigation…" /></div>
       : query.isError ? <div className="panel"><InvestigationError error={query.error} title="Session unavailable" retry={() => void query.refetch()} reset={reset} /></div>
@@ -104,6 +105,8 @@ function SessionOverview({ session }: { session: SessionDetail }) {
       </section>
       <SessionCoverage session={session} />
     </div>
+    <EvidenceCorePanel key={session.analysis_id + '/' + session.session_id} analysis={session.analysis_id}
+      block={session.session_id} />
     <section className="panel">
       <div className="panel-heading"><div><h2>Severity frequencies</h2><p>Severity counts across eligible events</p></div></div>
       <div className="inspect-body"><FrequencyList label="Severity frequency chart"
@@ -123,7 +126,6 @@ function SessionOverview({ session }: { session: SessionDetail }) {
         <Field label="Normalization version"><code>{session.normalization_version}</code></Field>
       </dl>
     </details>
-    <EvidenceCorePlan />
   </>
 }
 

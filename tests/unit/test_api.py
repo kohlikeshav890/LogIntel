@@ -54,6 +54,7 @@ def test_factory_configuration_and_openapi(tmp_path, monkeypatch):
         "/custom/v2/health", "/custom/v2/model", "/custom/v2/analyses", "/custom/v2/analyses/{analysis_id}",
         "/custom/v2/evaluation", "/custom/v2/predict", "/custom/v2/analyses/{analysis_id}/logs",
         "/custom/v2/analyses/{analysis_id}/sessions", "/custom/v2/analyses/{analysis_id}/sessions/{session_id}",
+        "/custom/v2/analyses/{analysis_id}/sessions/{session_id}/evidencecore",
     }
     assert document["paths"]["/custom/v2/model"]["get"]["responses"]["503"]["content"]["application/json"]
     assert "Swagger UI" in client.get("/docs").text

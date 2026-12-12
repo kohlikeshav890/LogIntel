@@ -1,4 +1,5 @@
 import type { AnalysisAccepted, AnalysisList, AnalysisSummary, ErrorResponse, Health, ModelMetadata } from './types'
+import type { EvidenceCoreOptions, EvidenceCoreResponse } from './evidenceCoreTypes'
 import type { CursorPage, EvaluationReport, EvidenceFilters, EvidencePage, PredictionRequest, PredictionResponse, SessionDetail, SessionFilters, SessionSummary } from './investigationTypes'
 
 type ObjectData = Record<string, unknown>
@@ -112,6 +113,52 @@ const prediction = shape({
   unknown_template_event_count: count, unknown_template_count: count, unknown_template_event_proportion: fraction,
   limitations: strings,
 })
+const trust = literal('trusted-local', 'whole-source-hash')
+const budget = literal('standard', 'budgeted')
+const finite: Guard = (value) => typeof value === 'number' && Number.isFinite(value)
+const hexFloat: Guard = (value) => typeof value === 'string' && /^-?0x[01]\.[0-9a-f]+p[+-][0-9]+$/.test(value)
+const pairOf = (guard: Guard): Guard => (value) => Array.isArray(value) && value.length === 2 && value.every(guard)
+const boundedList = (guard: Guard, limit: number): Guard => (value) =>
+  Array.isArray(value) && value.length <= limit && value.every(guard)
+const workReceipt = nullable(shape({
+  logical_bytes: count, read_calls: count, hash_bytes: count, hash_calls: count, proof_rows: count, elapsed_ns: count,
+}))
+const contribution = shape({
+  column: count, count, logit_delta: finite, template_id: nullable(id), component: nullable(string), description: nullable(string),
+})
+const investigation = shape({
+  analysis_id: isAnalysisId, session_id: isBlockId, trust, budget,
+  execution: shape({ generation: workReceipt, replay: workReceipt, combined_logical_bytes: nullable(count),
+    planning_ns: nullable(count), end_to_end_ns: nullable(count), fallback_reason: nullable(string) }),
+})
+const certified = shape({
+  witness_id: id,
+  binding: shape({ source_sha256: id, source_bytes: count, bundle_id: id, feature_schema_id: id, numeric_profile: shape({
+    evaluator: literal('canonical-single-csr/1'), runtime_id: id, arithmetic: literal('f32-transform/f64-scorer'),
+    rounding: literal('nearest-even'),
+  }) }),
+  prediction: shape({ score: fraction, score_hex: hexFloat, threshold: fraction, threshold_hex: hexFloat,
+    label, exact_parity: literal(true) }),
+  evidence: shape({
+    mode: literal('index_only', 'partial', 'full'), eligible_records: count, selected_records: count, omitted_records: count,
+    selected_bytes: count, references_truncated: boolean,
+    references: boundedList(shape({ line: count, offset: count, length: count, raw_sha256: id, template_id: id, column: count }), 24),
+  }),
+  proof: shape({
+    logit_reference_hex: pairOf(hexFloat), logit_method: literal('exact-products-outward-f64'),
+    score_interval: pairOf(fraction), score_interval_hex: pairOf(hexFloat),
+    method: literal('enumerated', 'singleton'), completions: count, independent_replay: literal('verified'),
+  }),
+  contributions: nullable(shape({
+    positive: boundedList(contribution, 6), negative: boundedList(contribution, 6), unknown: contribution,
+    intercept: finite, reconstructed_logit: finite, deployed_logit: finite, absolute_logit_difference: numeric,
+    exact_logit_parity: boolean,
+  })),
+})
+const evidenceCore: Guard = (value) => object(value) && investigation(value) &&
+  (value.status === 'certified' ? certified(value) :
+    literal('integrity_failure', 'unsupported_input', 'unscorable', 'budget_exhausted',
+      'numerical_ambiguity', 'insufficient_evidence')(value.status) && string(value.message))
 const errorEnvelope = shape({ error: shape({ code: string, message: string, details: listOf(shape({
   location: listOf((value) => string(value) || count(value)), code: string,
 })) }) })
@@ -121,7 +168,8 @@ const messages: Record<string, string> = {
   model_unavailable: 'The backend is reachable. Check that its verified model bundle is configured and loaded.',
   analysis_unavailable: 'Saved analyses are unavailable. Check the local analysis storage configuration.',
   analysis_not_found: 'This analysis could not be found in local storage.',
-  analysis_busy: 'The backend is processing another upload. Check analysis history before trying again.',
+  analysis_busy: 'The backend is processing an upload or EvidenceCore investigation. Try again when it finishes.',
+  evidencecore_busy: 'An upload or EvidenceCore investigation is already running. Try again when it finishes.',
   request_too_large: 'The request exceeds the backend’s byte limit. Use a smaller input.',
   file_too_large: 'The file exceeds the backend’s file-size limit.',
   empty_file: 'Select an HDFS log with at least one record.',
@@ -219,6 +267,9 @@ export const api = {
       { template_cursor: page }), sessionDetail, { signal }),
   logs: (analysisId: string, filters: EvidenceFilters, page: string | null, signal?: AbortSignal) =>
     request<EvidencePage>(withParams(`${investigationPath(analysisId)}/logs`, { ...filters, cursor: page }), evidencePage, { signal }),
+  evidenceCore: (analysisId: string, sessionId: string, options: EvidenceCoreOptions) =>
+    request<EvidenceCoreResponse>(`${investigationPath(analysisId)}/sessions/${encodeURIComponent(sessionId)}/evidencecore`,
+      evidenceCore, { method: 'POST', body: JSON.stringify(options), headers: { 'Content-Type': 'application/json' } }),
   evaluation: (signal?: AbortSignal) => request<EvaluationReport>('/evaluation', report, { signal }),
   predict: (payload: PredictionRequest) => request<PredictionResponse>('/predict', prediction, {
     method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' },

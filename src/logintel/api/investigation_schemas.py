@@ -47,6 +47,7 @@ class SessionQuery(PageQuery):
 
 class EvidenceQuery(PageQuery):
     session_id: BlockID | None = None
+    record_id: Annotated[int, Field(gt=0, le=1_000_000)] | None = None
     template_id: BundleID | None = None
     severity: Severity | None = None
     parse_status: ParseStatus | None = None

@@ -186,8 +186,6 @@ tbody tr:hover { background: #162233; }
 .coverage-body ul { list-style: disc; padding-left: 18px; margin: 12px 0 0; color: var(--muted); font-size: .85rem; }
 .coverage-body li + li { margin-top: 5px; }
 .provenance-grid code { color: #afc9f3; }
-.planned-panel { display: flex; align-items: center; gap: 11px; padding: 13px 17px; }
-.planned-panel p { font-size: .85rem; }
 
 .action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .panel-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -200,7 +198,7 @@ tbody tr:hover { background: #162233; }
 .copy-control .icon-button { height: 28px; width: 28px; }
 .copy-feedback { font-size: .72rem; color: var(--muted); }
 .filter-form { display: grid; grid-template-columns: 1fr 1.2fr 1fr 1fr; align-items: end; gap: 10px; padding: 14px 17px; border-bottom: 1px solid var(--border); }
-.filter-form:has([name=template_id]) { grid-template-columns: 1.25fr 1.2fr 1fr 1fr 1fr 1.15fr; }
+.filter-form:has([name=template_id]) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .filter-form .action-row { grid-column: 1 / -1; }
 .form-label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: .8rem; }
 .form-label :is(input, select, textarea) { border: 1px solid #3a4d67; border-radius: 6px; padding: 8px 9px; color: var(--text); background: #0e1928; min-width: 0; width: 100%; }
@@ -253,6 +251,40 @@ tbody tr:hover { background: #162233; }
 .editor-body { display: grid; gap: 10px; }
 .editor-body textarea { font: .85rem/1.55 var(--mono); resize: vertical; min-height: 180px; tab-size: 2; }
 .editor-body p { font-size: .84rem; }
+.ec-panel { scroll-margin-top: 14px; min-width: 0; }
+.ec-body { padding: 15px 17px 17px; }
+.ec-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto; align-items: end; gap: 10px; }
+.ec-result { margin-top: 15px; }
+.ec-config { font-size: .8rem; margin-bottom: 9px; }
+.ec-section { display: grid; min-width: 0; gap: 12px; border-top: 1px solid var(--border); padding: 14px 0; }
+.ec-section p, .ec-limitations li { font-size: .84rem; }
+.ec-selection { display: grid; gap: 7px; font-size: .86rem; }
+.ec-selection > .bar-track { height: 8px; }
+.ec-limitations { border-top: 1px solid var(--border); padding-top: 12px; }
+.ec-limitations ul { list-style: disc; padding-left: 18px; margin-top: 8px; color: var(--muted); }
+.ec-limitations li + li { margin-top: 5px; }
+.ec-section .inline-details { margin-top: 0; }
+.ec-section .inline-details dl { margin-top: 10px; }
+.ec-section .inline-details p { margin-top: 8px; }
+.ec-cost-table { max-width: 100%; border: 1px solid var(--border); border-radius: 6px; }
+.ec-cost-table :is(th, td) { padding-inline: 10px; }
+.ec-records, .ec-term-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ec-records li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px 9px;
+  border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; font-size: .84rem; }
+.ec-records span, .ec-terms small { color: var(--muted); }
+.ec-terms strong { flex-shrink: 0; }
+.ec-template { min-width: 0; overflow-wrap: anywhere; }
+.ec-positive > span { background: var(--red); }
+.ec-negative > span { background: #43c4a7; }
+.ec-term-grid h4 { font-size: .88rem; margin-bottom: 3px; }
+.ec-term-grid > div { border: 1px solid var(--border); border-radius: 6px; padding: 9px; min-width: 0; }
+@media (max-width: 920px) {
+  .ec-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ec-controls .button { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 560px) {
+  .ec-controls, .ec-term-grid, .ec-records { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 1160px) {
   .filter-form:has([name=template_id]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -262,7 +294,6 @@ tbody tr:hover { background: #162233; }
 @media (max-width: 490px) {
   .inspect-grid { grid-template-columns: minmax(0, 1fr); }
   .table-footer, .form-footer { flex-wrap: wrap; }
-  .planned-panel { flex-wrap: wrap; }
 }
 
 @media (max-width: 1120px) {

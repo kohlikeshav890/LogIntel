@@ -14,6 +14,7 @@ from logintel.api.analysis_routes import router as analysis_router
 from logintel.api.analysis_store import AnalysisStore
 from logintel.api.config import Settings
 from logintel.api.errors import install_error_handlers
+from logintel.api.evidencecore_routes import router as evidencecore_router
 from logintel.api.investigation_routes import router as investigation_router
 from logintel.api.prediction import router as prediction_router
 from logintel.api.routes import router
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.model_service = model
         app.state.analysis_store = store
         app.state.analysis_slots = CapacityLimiter(settings.max_concurrent_analyses)
+        app.state.evidencecore_slot = CapacityLimiter(1)
         logger.info("Ready in %s with verified bundle %s and analysis storage (%.3f s)", settings.environment,
                     settings.expected_bundle_id, perf_counter() - started)
         try:
@@ -69,5 +71,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router, prefix=settings.api_prefix)
     app.include_router(analysis_router, prefix=settings.api_prefix)
     app.include_router(investigation_router, prefix=settings.api_prefix)
+    app.include_router(evidencecore_router, prefix=settings.api_prefix)
     app.include_router(prediction_router, prefix=settings.api_prefix)
     return app

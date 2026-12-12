@@ -15,6 +15,7 @@ export interface SessionFilters {
 
 export interface EvidenceFilters {
   session_id?: string
+  record_id?: number
   template_id?: string
   severity?: string
   parse_status?: ParseStatus

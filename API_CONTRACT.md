@@ -1,6 +1,6 @@
 # REST API contract
 
-The local API provides readiness, model metadata, multipart analysis, session investigation, structured prediction, and published evaluation.
+The local API provides readiness, model metadata, multipart analysis, session investigation, EvidenceCore, structured prediction, and published evaluation.
 
 | Method and path | Status | Behaviour |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ The local API provides readiness, model metadata, multipart analysis, session in
 | `GET /api/v1/analyses/{analysis_id}` | Implemented | Return `running`, `completed`, or `failed` with source metadata, frozen model provenance, and available diagnostics. |
 | `GET /api/v1/analyses/{analysis_id}/sessions` | Implemented | List sessions with label and exact block filters, deterministic sorting, and cursor pagination. |
 | `GET /api/v1/analyses/{analysis_id}/sessions/{session_id}` | Implemented | Return stored decisions, bounded template counts, severity counts, coverage, provenance, and multi-block evidence references. |
+| `POST /api/v1/analyses/{analysis_id}/sessions/{session_id}/evidencecore` | Implemented | Run one bounded investigation. Return a typed result with a certificate summary after independent backend replay, or an explicit failure outcome. |
 | `GET /api/v1/analyses/{analysis_id}/logs` | Implemented | List indexed evidence in source order with exact offsets and bounded raw-text previews. |
 | `POST /api/v1/predict` | Implemented | Score one structured complete session synchronously and return `200`. Supports event payloads and aggregate payloads. |
 | `GET /api/v1/evaluation` | Implemented | Return the primary detector's published metrics and the optional verified comparisons and pattern subgroups. |
@@ -25,8 +26,14 @@ The analysis list contains `items` and a nullable numeric `next_cursor`. Pass th
 
 - Session list accepts `limit`, `cursor`, `label=all|normal|anomalous|unscorable`, exact `session_id`, `sort=score|event_count|observed_timestamp`, and `direction=asc|desc`. Defaults are all labels, score descending, and the configured page size. Null scores sort last in either direction. Ties use ascending block ID. Observed timestamp sorting uses the latest observed timestamp.
 - Session detail accepts `template_limit` and `template_cursor`. It returns null score and label for unscorable blocks and null template `known` flags when the original feature schema is unavailable. Multi-block references show the first ten associated lines in source order. Use the logs endpoint with `session_id` and `exclusion_reason=multiple_blocks` for the rest.
-- Logs accepts `limit`, `cursor`, `session_id`, `template_id`, `severity`, `parse_status=parsed|failed`, `eligible=true|false`, and `exclusion_reason`. Filters combine with AND. Raw previews may be truncated independently of record eligibility. The API reports exact offset and length even for truncated previews.
+- Logs accepts `limit`, `cursor`, `session_id`, exact one-based `record_id`, `template_id`, `severity`, `parse_status=parsed|failed`, `eligible=true|false`, and `exclusion_reason`. Filters combine with AND. Raw previews may be truncated independently of record eligibility. The API reports exact offset and length even for truncated previews.
 - Session and evidence cursors are opaque strings tied to their analysis, filters and sort. Clear the cursor when those inputs change. Template cursors are tied to the analysis and session. A null cursor marks the final page. The raw byte budget may end a page before `limit`.
+
+## EvidenceCore
+
+Send uncompressed `application/json` with required fields `trust` (`trusted-local` or `whole-source-hash`) and `budget` (`standard` or `budgeted`). The body is limited to 1 KiB. The budgeted condition caps each phase at 8 KiB of logical source bytes, eight source read calls and sixteen selected records. The standard condition uses the offline limits. The route accepts one active investigation and shares processing resources with uploads.
+
+HTTP `200` returns a discriminated `status`. `certified` includes source, model and numerical provenance, score and threshold with exact binary64 encodings, independently replayed proof, measured costs, and up to 24 selected record references with full counts and a truncation flag. Failure statuses are `integrity_failure`, `unsupported_input`, `unscorable`, `budget_exhausted`, `numerical_ambiguity` and `insufficient_evidence`. Typed failures contain a sanitized message and available execution measurements. Malformed requests, missing resources, incomplete analyses and busy workers use the standard error envelope. See [response fields and examples](docs/investigation_api.md#evidencecore).
 
 ## Structured prediction
 
@@ -38,7 +45,7 @@ Larger scores mean more anomalous. A score at or above the threshold yields `ano
 
 ## Evaluation
 
-`GET /api/v1/evaluation` exposes published validation and test performance, class support, confusion counts, and methodology limitations. Startup loads optional comparisons from the release whose evaluation identity is pinned by the active bundle. `comparisons_status` is `available`, `unavailable`, or `invalid`. The last two return null comparisons and retain the primary metrics. Undefined subgroup metrics are null. Benchmark metrics are separate from upload diagnostics. Local and global attribution summaries remain planned.
+`GET /api/v1/evaluation` exposes published validation and test performance, class support, confusion counts, and methodology limitations. Startup loads optional comparisons from the release whose evaluation identity is pinned by the active bundle. `comparisons_status` is `available`, `unavailable`, or `invalid`. The last two return null comparisons and retain the primary metrics. Undefined subgroup metrics are null. Benchmark metrics are separate from upload diagnostics. EvidenceCore exposes signed contributions for an original uploaded session.
 
 ## Limits and errors
 
@@ -55,7 +62,7 @@ API route errors use an envelope such as `{"error":{"code":"invalid_session","me
 | `413` | Byte or event limit exceeded. |
 | `415` | Unsupported media or file format. |
 | `422` | Invalid field, unsupported payload schema, incomplete session, or inconsistent block membership. |
-| `429` | All upload processing slots are busy. |
+| `429` | Upload processing slots are busy or EvidenceCore and upload processing contend for the same resources. |
 | `500` | Unexpected service failure or inconsistent evidence. |
 | `503` | A compatible model or its evaluation is unavailable for a route that requires it. |
 | `507` | Available storage, retention count, or SQLite index budget is exhausted. |

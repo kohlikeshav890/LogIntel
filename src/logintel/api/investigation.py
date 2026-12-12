@@ -49,7 +49,7 @@ def _position(context: dict, cursor: str | None) -> int:
     return int(match[2])
 
 
-def _session(index: EvidenceIndex, session_id: str) -> sqlite3.Row:
+def require_session(index: EvidenceIndex, session_id: str) -> sqlite3.Row:
     row = index.connection.execute("SELECT * FROM sessions WHERE block_id = ?", (session_id,)).fetchone()
     if row is None:
         raise ApiError(404, "session_not_found", "Session not found in this analysis")
@@ -109,7 +109,7 @@ def _description(row: sqlite3.Row) -> TemplateDescription:
 
 def session_detail(index: EvidenceIndex, session_id: str, service: ModelService, *,
                    template_limit: int, template_cursor: str | None) -> SessionDetail:
-    row = _session(index, session_id)
+    row = require_session(index, session_id)
     summary = _session_summary(index, row)
     context = {"resource": "session_templates", "analysis": index.summary.analysis_id, "session": session_id}
     offset = _position(context, template_cursor)
@@ -157,10 +157,13 @@ def logs(index: EvidenceIndex, query: EvidenceQuery, limit: int, preview_limit: 
     parameters = [_position(context, query.cursor)]
     source = "events e"
     if query.session_id is not None:
-        _session(index, query.session_id)
+        require_session(index, query.session_id)
         source = "event_blocks links JOIN events e ON e.line_number = links.line_number"
         terms.append("links.block_id = ?")
         parameters.append(query.session_id)
+    if query.record_id is not None:
+        terms.append("e.line_number = ?")
+        parameters.append(query.record_id)
     for column in ("template_id", "severity", "parse_status", "eligible", "exclusion_reason"):
         value = getattr(query, column)
         if value is not None:

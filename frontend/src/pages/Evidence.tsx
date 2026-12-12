@@ -9,6 +9,7 @@ import { CompletedAnalysis, exclusionText, InvestigationError, sessionPath } fro
 
 const fields: Parameters<typeof FilterForm>[0]['fields'] = [
   { name: 'session_id', label: 'Exact block ID', placeholder: 'blk_…', maxLength: 128, pattern: 'blk_[\\-]?[0-9]+' },
+  { name: 'record_id', label: 'Physical record ID', placeholder: 'e.g. 12', maxLength: 7, pattern: '[1-9][0-9]*' },
   { name: 'template_id', label: 'Exact template ID', placeholder: '64 hex characters', maxLength: 64, pattern: '[0-9a-f]{64}' },
   { name: 'severity', label: 'Exact severity', placeholder: 'e.g. INFO', maxLength: 64, pattern: '[A-Za-z][A-Za-z0-9_\\-]*' },
   { name: 'parse_status', label: 'Parse status', choices: [['', 'Any'], ['parsed', 'Parsed'], ['failed', 'Failed']] },
@@ -60,8 +61,10 @@ function EvidenceList({ analysis }: { analysis: AnalysisSummary }) {
   const [params] = useSearchParams()
   const cursor = params.get('cursor')
   const eligible = params.get('eligible')
+  const recordId = params.get('record_id')
   const filters: EvidenceFilters = {
     session_id: params.get('session_id') || undefined,
+    record_id: recordId ? Number(recordId) : undefined,
     template_id: params.get('template_id') || undefined,
     severity: params.get('severity') || undefined,
     parse_status: (params.get('parse_status') || undefined) as EvidenceFilters['parse_status'],

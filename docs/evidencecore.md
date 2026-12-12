@@ -1,4 +1,4 @@
-# EvidenceCore offline verification
+# EvidenceCore investigation and verification
 
 EvidenceCore certifies the frozen label of one scorable session from a completed LogIntel upload. It proves that every independent deletion of unverified eligible occurrences from that session preserves the stored label on the same pinned reference scorer. A witness credits unique physical occurrences. The trusted index establishes the ceiling on observed eligible counts. Uploaded history can be incomplete. Signed contributions describe evidence for the model's prediction. Ground truth and operational causality require separate evidence.
 
@@ -70,4 +70,57 @@ The joint planner spent 272 byte-equivalents in generation and 516 including rep
 
 A zero-byte cap produced `budget_exhausted` with zero source calls and 19 score rows on the anomalous upload. The same cap in strict mode refused the required hash before reading. Inflating an indexed count produced `integrity_failure` before any raw read or score call. On an isolated disposable upload, a same-size, restored-mtime edit of a normalized-away IP preserved the trusted-local index-only witness. Strict generation and independent replay of the original strict witness both rejected it after one 276-byte hash read. The CLI reproduced the anomalous semantic ID in separate processes and returned exit code 6 with a one-row replay budget.
 
-The primary frozen bundle, dataset, model artifacts and evaluation remain read-only. No validation/test feature matrices or reserved retrieval-evaluation data were opened. FastAPI and React integration are gated on separate Task 6.3 approval. Task 7.1 retains the original [benchmark protocol](research/evidencecore_benchmark_plan.md) and improvement gates.
+The primary frozen bundle, dataset, model artifacts and evaluation remain read-only. The development smoke reads synthetic files and the verified bundle. Task 7.1 retains the original [benchmark protocol](research/evidencecore_benchmark_plan.md) and improvement gates.
+
+## Task 6.3 browser verification
+
+The web investigation calls the same planner and verifier with the lifespan-managed bundle and analysis store. Select **EvidenceCore**, open a completed analysis and block, choose the trust and budget, then generate. The certified panel presents the independent backend replay, exact prediction and proof, selected physical records, and their measured retrieval costs. The separate signed contribution chart uses the original reconciled row and fitted products. It presents the unknown column, intercept, exact-product logit reconstruction and its numerical comparison to the frozen decision function. See the [HTTP contract](investigation_api.md#evidencecore).
+
+On 13 December 2026 the Chromium-based in-app browser ran against real loopback FastAPI and Vite servers and the verified primary bundle. Both partials used a single shared synthetic upload. The browser opened the exact selected record, moved between anomaly and normal sessions, refreshed a direct normal session URL, displayed exact model provenance, and uploaded a fresh synthetic log through the existing form. The proof panel was inspected at the default viewport and at 1,024 px and 390 px viewport overrides. The document width fit both narrow viewports. The retrieval table scrolled within its own region at the mobile width.
+
+These are single browser-triggered observations. Score rows include the original-score parity call and admitted checks. Hashing bytes are included in logical source bytes. Durations come from backend receipts.
+
+| Browser result | Selected / eligible | Generation bytes / calls / score rows | Replay bytes / calls / score rows | Admitted completions | Generation / replay / total ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Anomalous partial `blk_6301` | 2 / 5 | 145 / 1 / 25 | 145 / 1 / 7 | 6 | 231.737 / 37.387 / 269.210 |
+| Normal partial `blk_6302` | 1 / 4 | 116 / 1 / 21 | 116 / 1 / 9 | 8 | 47.861 / 37.613 / 85.569 |
+| Strict hash index-only `blk_6303` | 0 / 3 | 279 / 1 / 7 | 279 / 1 / 7 | 6 | 40.379 / 33.212 / 73.672 |
+| Full fallback `blk_6304` | 2,049 / 2,049 | 147,529 / 2 / 2 | 147,529 / 2 / 2 | 1 | 121.044 / 145.557 / 270.396 |
+| Budgeted `blk_6304` | 0 / 2,049 | 0 / 0 / 1 | Unstarted | — | 58.095 / — / — |
+| Strict source edit `blk_6305` | 0 selected | 187 / 1 / 1 | Unstarted | — | 43.922 / — / — |
+
+The partials preserved stored scores `0.9997726026663402` and `0.041013552029296206` and the exact threshold `0.9978576646369541`. The strict index-only result read and hashed 279 bytes once per phase and credited zero records. Full fallback displayed 24 references with its full selection count. The budgeted request and the restored-mtime source edit returned typed failures. The anomalous browser witness ID was `fb82c2d57e28f53a3afa0736be9b752dd0e493f08b18d16a1212e8cad0ed0d1f`. These measurements cover constructed local examples. Comparative retrieval and latency claims require Task 7.1.
+
+### Reproduce the browser run
+
+Run these commands from the repository root. The fixture generator creates a new private catalog from synthetic inputs and seeds the full fallback and disposable source-edit conditions. The app serves on loopback with the pinned bundle.
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+$env:LOGINTEL_DATA_DIR = 'C:\Users\LENOVO\AppData\Local\LogIntel\data'
+$caseRoot = Join-Path $env:LOCALAPPDATA ('LogIntel\evidencecore-web-' + [guid]::NewGuid().ToString('N'))
+& $python tests/evidencecore_web_fixtures.py $caseRoot
+$env:LOGINTEL_ANALYSIS_STORAGE_DIR = Join-Path $caseRoot 'analyses'
+$env:LOGINTEL_CORS_ORIGINS = 'http://127.0.0.1:5263'
+$env:LOGINTEL_PORT = '8203'
+& $python -m logintel.api
+```
+
+In a second terminal start Vite, then open [the local workspace](http://127.0.0.1:5263).
+
+```powershell
+Set-Location frontend
+$env:VITE_API_BASE_URL = 'http://127.0.0.1:8203/api/v1'
+npm.cmd run dev -- --host 127.0.0.1 --port 5263 --strictPort
+```
+
+Open the two sessions in `evidencecore-partials.log` with the standard trusted-local settings. Use whole-source hash for `evidencecore-index_only.log` and the disposable `evidencecore-corrupt.log`. On `evidencecore-full.log` run standard and budgeted investigations separately. For a direct HTTP check, load `cases.json` from the case directory in another terminal and submit the same options.
+
+```powershell
+$cases = Get-Content -Raw (Join-Path $caseRoot 'cases.json') | ConvertFrom-Json
+$case = $cases.anomaly
+$url = "http://127.0.0.1:8203/api/v1/analyses/$($case.analysis)/sessions/$($case.block)/evidencecore"
+Invoke-RestMethod -Uri $url -Method Post -ContentType 'application/json' -Body '{"trust":"trusted-local","budget":"standard"}'
+```
+
+The browser summary is ephemeral. The offline CLI remains the complete witness format and independent exact-object verifier. Both paths require the original trusted count ceiling and use the supported numerical profile. The Task 6.3 browser gate was measured on Windows x86-64.

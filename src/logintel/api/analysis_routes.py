@@ -95,7 +95,10 @@ async def upload_analysis(
         digits = declared.lstrip("0") or "0"
         if len(digits) > len(str(limit)) or int(digits) > limit:
             raise ApiError(413, "request_too_large", "The multipart body exceeds the request byte limit")
-    slots = request.app.state.analysis_slots
+    state = request.app.state
+    slots = state.analysis_slots
+    if state.evidencecore_slot.borrowed_tokens:
+        raise ApiError(429, "analysis_busy", "An EvidenceCore investigation currently holds the analysis resources")
     try:
         slots.acquire_nowait()
     except WouldBlock as error:

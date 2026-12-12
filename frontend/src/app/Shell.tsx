@@ -74,7 +74,9 @@ export function Shell() {
           <h2>{name}</h2>
           {items.map(({ name, icon: Icon, url }) => url
             ? <NavLink className="nav-item" end={url === '/'} key={name} to={url} onClick={() => setShowNav(false)}><Icon size={17} aria-hidden="true" />{name}</NavLink>
-            : <span className="nav-item deferred" key={name}><Icon size={17} aria-hidden="true" />{name}<small>Planned</small></span>)}
+            : /^\/analyses\/[^/]+\/sessions\/[^/]+$/.test(pathname)
+              ? <a className="nav-item" key={name} href="#evidencecore" onClick={() => setShowNav(false)}><Icon size={17} aria-hidden="true" />{name}</a>
+              : <Link className="nav-item" key={name} to="/investigate?workflow=evidencecore" onClick={() => setShowNav(false)}><Icon size={17} aria-hidden="true" />{name}</Link>)}
         </div>)}
       </nav>
       <div className="sidebar-footer"><Database size={16} aria-hidden="true" /><div>Local workspace<small>HDFS log analysis</small></div></div>

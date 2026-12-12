@@ -208,6 +208,7 @@ def _execution(receipt: Receipt, verification: str, planner: Planner) -> dict:
 
 def generate(store: AnalysisStore, bundle: ModelBundle, analysis: str, block: str, trust: str, *,
              limits: Limits = DEFAULT_LIMITS, replay_limits: Limits | None = None, planner: Planner = DEFAULT_PLANNER,
+             include_contributions: bool = False,
              ) -> dict:
     """Select evidence, then certify only when a fresh independent replay succeeds."""
     receipt = Receipt(planner.strategy + "/1")
@@ -241,6 +242,7 @@ def generate(store: AnalysisStore, bundle: ModelBundle, analysis: str, block: st
             records = [retrieval.credited[line] for line in sorted(retrieval.credited)]
             semantic = semantic_document(session, retrieval.counts, records, profile,
                                          scorer.outward_bounds(retrieval.counts), proof, trust)
+            attribution = scorer.full_attribution() if include_contributions else None
         witness_id = json_identity(semantic)
         candidate = {"witness_id": witness_id, "semantic": semantic, "execution": _execution(receipt, "incomplete", planner)}
         replay = verify(store, bundle, analysis, block, trust, canonical(candidate), expected_id=witness_id,
@@ -251,6 +253,8 @@ def generate(store: AnalysisStore, bundle: ModelBundle, analysis: str, block: st
         if replay["status"] != "verified":
             return {"status": replay["status"], "causes": replay["causes"], "witness_id": None,
                     "execution": candidate["execution"]}
+        if attribution is not None:
+            candidate["execution"]["attribution"] = attribution
         if len(canonical(candidate)) > MAX_WITNESS_BYTES:
             raise EvidenceError("budget_exhausted", "Witness and receipts exceed the serialization limit")
         return candidate
