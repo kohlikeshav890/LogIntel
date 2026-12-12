@@ -73,6 +73,8 @@ feature_report.json
 # Frontend and temporary files
 node_modules/
 .vite/
+.eslintcache
+*.tsbuildinfo
 coverage/
 *.log
 *.tmp

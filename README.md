@@ -112,9 +112,21 @@ Use the Python and numerical dependency versions recorded by the trusted primary
 
 Upload one uncompressed HDFS log with multipart field `file`. The default limit is 25 MiB. The API returns a status URL after local analysis and stores the original bytes and evidence index under the external data root. See the [upload examples and storage guide](docs/analysis_storage.md).
 
+## Run the React workspace
+
+Keep the API running in its own terminal. From the repository root, start Vite in a second terminal.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173) for the system overview, HDFS upload, saved analysis history, and per-analysis coverage summary. See [frontend setup and verification](docs/frontend.md).
+
 ## Architecture
 
-The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, offline CPU training, and a versioned FastAPI backend with persistent upload analysis. The React frontend, explainability views, and Sentinel integration are planned.
+The Python modular monolith provides shared HDFS parsing, sessionization, feature extraction, offline CPU training, and a versioned FastAPI backend with persistent upload analysis. The React workspace connects to the existing API. Detailed session investigation, explainability views, and Sentinel integration remain planned.
 
 See the [project specification](PROJECT_SPEC.md), [architecture](ARCHITECTURE.md), [API contract](API_CONTRACT.md), [9–15 December roadmap](ROADMAP.md), and [progress log](PROGRESS.md).
 

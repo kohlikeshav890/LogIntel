@@ -1,6 +1,6 @@
 # Architecture
 
-LogIntel will run as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset verification, HDFS parsing, disk-backed sessionization, reproducible dataset splitting, and shared sparse feature extraction. The table describes the module responsibilities.
+LogIntel runs as a Python modular monolith with a separately built React client. The installed `src/logintel` package provides dataset verification, HDFS parsing, disk-backed sessionization, reproducible dataset splitting, and shared sparse feature extraction. The table describes the module responsibilities.
 
 | Module | Responsibility |
 | --- | --- |
@@ -37,7 +37,7 @@ Training verifies the raw source and session database once per run, then checks 
 
 ```mermaid
 flowchart LR
-    A[Planned React client] --> B[Versioned FastAPI API]
+    A[React workspace] --> B[Versioned FastAPI API]
     S[Future Sentinel] -->|Structured sessions| B
     B --> C[Shared parsing and session validation]
     C --> D[Shared feature transform]
@@ -52,6 +52,10 @@ flowchart LR
 Raw uploads use the same parser and session aggregation as training. They retain source byte offsets and line numbers and run eligible aggregates through the frozen feature schema and fitted model. Structured prediction validates complete event lists or equivalent frequency aggregates and uses the same schema-bound scorer.
 
 Structured requests canonicalize offset-bearing timestamps to UTC before comparisons or aggregation. Aggregate requests with two naive timestamps preserve their wall times, as do uploaded HDFS logs. Multi-block records remain associated with every distinct block and update observed bounds. Only single-block records contribute to predictive aggregates.
+
+## React workspace
+
+`frontend/` contains the Vite application. React Router owns the overview, new upload, saved analysis history, and summary routes. TanStack Query owns server state. The API client checks response shapes and preserves nullable data. The upload form uses one multipart file and waits for the completion acknowledgement. Shared views present persisted predictions, record coverage, and model identities, and the overview renders the verified held-out benchmark. See the [frontend guide](docs/frontend.md).
 
 ## Shared HDFS parsing
 
