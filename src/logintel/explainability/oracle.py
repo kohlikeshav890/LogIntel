@@ -47,6 +47,13 @@ def minimum_witness(bundle: ModelBundle, postings: list[Posting], anomalous: boo
                     alpha: int = 1, beta: int = 64, max_span: int = MAX_SPAN,
                     completion_cap: int | None = None) -> tuple[int, tuple[int, ...]]:
     """Return the minimum fixed-set source cost and ordered IDs under the small reference model."""
+    optima, _ = witness_optima(bundle, postings, anomalous, (completion_cap,), alpha=alpha, beta=beta, max_span=max_span)
+    return optima[completion_cap]
+
+
+def witness_optima(bundle: ModelBundle, postings: list[Posting], anomalous: bool, completion_caps,
+                    *, alpha: int = 1, beta: int = 64, max_span: int = MAX_SPAN):
+    """Compute multiple cap-constrained optima from one enumeration of actual scores."""
     if not 1 <= len(postings) <= MAX_ORACLE_RECORDS:
         raise ValueError("Oracle requires one to twelve eligible postings")
     records = sorted(postings, key=lambda item: item.line)
@@ -68,17 +75,18 @@ def minimum_witness(bundle: ModelBundle, postings: list[Posting], anomalous: boo
         for mask, same_label in enumerate(agree):
             if same_label and not mask & bit:
                 agree[mask] = agree[mask | bit]
-    best = None
+    best = dict.fromkeys(completion_caps)
     for mask, sufficient in enumerate(agree):
         if not sufficient:
-            continue
-        if completion_cap is not None and completion_count(keys[mask], keys[-1], completion_cap) > completion_cap:
             continue
         selected = [record for index, record in enumerate(records) if mask & (1 << index)]
         key = (_cheapest_cover(selected, alpha, beta, max_span), sum(record.length for record in selected),
                len(selected), tuple(record.line for record in selected))
-        if best is None or key < best:
-            best = key
-    if best is None:
+        for cap, current in best.items():
+            if cap is not None and completion_count(keys[mask], keys[-1], cap) > cap:
+                continue
+            if current is None or key < current:
+                best[cap] = key
+    if any(value is None for value in best.values()):
         raise ValueError("The full oracle row does not reproduce the target class within the box cap")
-    return best[0], best[3]
+    return {cap: (value[0], value[3]) for cap, value in best.items()}, len(scores)

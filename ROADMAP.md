@@ -18,5 +18,6 @@ Tasks 4.1–4.3 and 5.1–5.2 are complete. Task 6.1 closed on 12 December with 
 | --- | --- | --- |
 | 6.2 · Bounds, planner and verifier | **Complete · 13 December** | [Offline verification](docs/evidencecore.md) passed the frozen-model gate for both nonempty partial witnesses, exact byte replay, index-only, bounded full fallback, threshold behavior and corruption. |
 | 6.3 · FastAPI and React | **Complete · 13 December** | [Local session investigation](docs/evidencecore.md#task-63-browser-verification) exercised both partial labels, strict index-only, bounded full fallback, and budget and integrity failures. |
-| 7.1 · Comparative benchmarks | **Next** | Freeze the private retrieval workload and policy before examining outcomes. Compare full scan, indexed baselines, single-pass coalesced controls and small oracle, charging independent verification. |
+| 7.1A · Benchmark harness and workload freeze | **Frozen · 13 December** | [Implementation guide](docs/evidencecore_benchmark.md). Verified enrollment, aggregate reconciliation, private manifest and development-only smoke. |
+| 7.1B · Comparative benchmark execution | Pending separate approval | Run the frozen schedule, charge independent replay, and report the prespecified correctness, coverage, cost and latency gates. |
 | 7.2 · Independent audit and documentation | Pending | Reproduce witnesses and measurements from isolated inputs. Scope the final technical account to verified results and report unsuccessful gates. |

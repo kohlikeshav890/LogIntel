@@ -119,6 +119,10 @@ class Phase:
     guard_bytes: int = 0
     gap_bytes: int = 0
     incidental_fragment_bytes: int = 0
+    context_bytes: int = 0
+    context_records: int = 0
+    parsed_records: int = 0
+    hash_bytes: int = 0
 
 
 @dataclass(slots=True)
@@ -139,7 +143,13 @@ class Receipt:
     index_opens: int = 0
     planning_ns: int = 0
     planning_rounds: int = 0
+    simulation_rows: int = 0
+    transform_rows: int = 0
+    original: dict | None = None
+    score_parity: bool | None = None
     incidental: set[int] = field(default_factory=set)
+    incidental_intersected: set[int] = field(default_factory=set)
+    planning_actions: list[dict] = field(default_factory=list)
     started: int = field(default_factory=perf_counter_ns)
 
     def fits(self, size: int, calls: int, records: int) -> bool:
@@ -181,9 +191,14 @@ class Receipt:
         return {
             "planner": self.planner, "limits": self.limits, "fallback_reason": self.fallback_reason,
             "selected_bytes": self.selected_bytes, "selected_records": self.selected_records,
-            "incidental_records": len(self.incidental), "phases": [asdict(phase) for phase in self.phases.values()],
+            "incidental_records": len(self.incidental),
+            "incidental_intersected_records": len(self.incidental_intersected | self.incidental),
+            "phases": [asdict(phase) for phase in self.phases.values()],
             "verification": verification, "proof_rows": self.proof_rows, "repeated_bytes": repeats,
             "planning_ns": self.planning_ns, "planning_rounds": self.planning_rounds,
+            "planning_actions": self.planning_actions,
+            "simulation_rows": self.simulation_rows, "transform_rows": self.transform_rows,
+            "original": self.original, "score_parity": self.score_parity,
             "metadata": {"statements": self.sql_selects, "rows_returned": self.metadata_rows_returned,
                          "payload_bytes": self.metadata_payload_bytes, "elapsed_ns": self.metadata_ns,
                          "catalog_index_open_ns": self.catalog_index_open_ns,
@@ -200,6 +215,7 @@ class Session:
     aggregate: SessionAggregate
     postings: list[Posting]
     associated: int
+    context: list[Posting] = field(default_factory=list)
 
     @property
     def anomalous(self) -> bool:
@@ -271,7 +287,8 @@ def configure(index: EvidenceIndex, receipt: Receipt, limits: Limits) -> int:
 
 
 def reconcile(index: EvidenceIndex, bundle: ModelBundle, block: str, lines: int, receipt: Receipt,
-              *, selected: set[int] | None = None, binding: dict | None = None) -> Session:
+              *, selected: set[int] | None = None, binding: dict | None = None,
+              retain_context: bool = False) -> Session:
     """Use the complete trusted index and independently reconcile the counts and session bounds."""
     binding = _binding(index, bundle, block) if binding is None else binding
     (endpoints,) = receipt.rows(index, "SELECT min(line_number), max(line_number) FROM events")
@@ -284,6 +301,7 @@ def reconcile(index: EvidenceIndex, bundle: ModelBundle, block: str, lines: int,
     aggregate = None
     vocabulary = bundle.schema.vocabulary
     postings = []
+    context = []
     first_observed = last_observed = None
     last_line = last_end = associated = multi = 0
     retain_all = selected is None and row["eligible_events"] <= MAX_WITNESS_RECORDS
@@ -305,6 +323,8 @@ def reconcile(index: EvidenceIndex, bundle: ModelBundle, block: str, lines: int,
         last_observed = stamp if last_observed is None else max(last_observed, stamp)
         if item["eligible"] == 0 and item["associations"] > 1 and item["exclusion_reason"] == "multiple_blocks":
             multi += 1
+            if retain_context:
+                context.append(Posting(line, offset, length, item["timestamp"], item["severity"], identifier, -1))
             continue
         if item["eligible"] != 1 or item["associations"] != 1 or item["exclusion_reason"] is not None:
             raise ValueError("Association is inconsistent with predictive eligibility")
@@ -364,7 +384,7 @@ def reconcile(index: EvidenceIndex, bundle: ModelBundle, block: str, lines: int,
     for column, count in zip(feature.columns, feature.values, strict=True):
         ceiling[column] = count
     full = {"score": score.hex(), "label": label, "eligible_count": aggregate.event_count, "warnings": warnings}
-    return Session(binding, full, tuple(ceiling), aggregate, postings, associated)
+    return Session(binding, full, tuple(ceiling), aggregate, postings, associated, context)
 
 
 @dataclass(slots=True)
@@ -377,9 +397,10 @@ class Retrieval:
     credited: dict[int, dict] = field(default_factory=dict)
     aggregate: SessionAggregate | None = None
 
-    def _read(self, phase: Phase, offset: int, length: int) -> bytes:
-        phase.seeks += 1
-        self.stream.seek(offset)
+    def _read(self, phase: Phase, offset: int, length: int, *, sequential: bool = False) -> bytes:
+        if not sequential:
+            phase.seeks += 1
+            self.stream.seek(offset)
         phase.read_calls += 1
         try:
             raw = self.stream.read(length)
@@ -407,14 +428,18 @@ class Retrieval:
                 length = min(size - offset, MAX_SPAN)
                 phase.planned.append((offset, length))
                 digest.update(self._read(phase, offset, length))
+                phase.hash_bytes += length
             if digest.hexdigest() != self.index.summary.source_sha256:
                 raise ValueError("Whole-source SHA-256 differs from the original upload")
         finally:
             phase.elapsed_ns += perf_counter_ns() - started
 
     def fetch(self, ranges: Sequence[Range], block: str, bundle: ModelBundle, *, phase_name: str,
-              expected_digests: Mapping[int, str] | None = None) -> None:
-        if not self.receipt.fits(*total_price(ranges, self.max_span)):
+              expected_digests: Mapping[int, str] | None = None, include_context: bool = False) -> None:
+        size, calls, records = total_price(ranges, self.max_span)
+        if include_context:
+            records = sum(record.column >= 0 for entry in ranges for record in entry.records)
+        if not self.receipt.fits(size, calls, records):
             raise EvidenceError("budget_exhausted", "Guarded evidence ranges exceed the phase budget")
         phase = self.receipt.phase(phase_name)
         started = perf_counter_ns()
@@ -438,6 +463,8 @@ class Retrieval:
         # Coalesced ranges fit one buffer. Only a lone long record can use multiple bounded chunks.
         raw = b"".join(self._read(phase, offset, length) for offset, length in spans)
         start = spans[0][0]
+        if records[0].offset and records[0].line - 1 not in self.credited:
+            self.receipt.incidental_intersected.add(records[0].line - 1)
         for left, right in pairwise(records):
             if left.end < right.offset:
                 for line, length in self.receipt.rows(
@@ -454,24 +481,34 @@ class Retrieval:
         phase.guard_bytes += guards
         phase.gap_bytes += outside - guards
         phase.incidental_fragment_bytes += outside
-        valid = [self._validate(record, raw, start, block, bundle) for record in records]
+        valid = []
+        for record in records:
+            phase.parsed_records += 1
+            valid.append(self._validate(record, raw, start, block, bundle))
         if expected_digests is not None and any(
             expected_digests[record.line] != digest for record, (_, digest) in zip(records, valid, strict=True)
         ):
             raise ValueError("Selected raw record digest differs from the witness")
         for record, (parsed, digest) in zip(records, valid, strict=True):
-            self.credited[record.line] = {"line": record.line, "offset": record.offset, "length": record.length,
-                                          "raw_sha256": digest, "template_id": record.template_id, "column": record.column}
-            self.counts[record.column] += 1
-            self.receipt.selected_bytes += record.length
-            self.receipt.selected_records += 1
-            if self.aggregate is None:
-                self.aggregate = SessionAggregate.from_event(parsed)
+            if record.column < 0:
+                phase.context_bytes += record.length
+                phase.context_records += 1
             else:
-                self.aggregate.add(parsed)
+                self.credit(record, parsed, digest)
+
+    def credit(self, record: Posting, parsed: ParsedLogRecord, digest: str) -> None:
+        self.credited[record.line] = {"line": record.line, "offset": record.offset, "length": record.length,
+                                      "raw_sha256": digest, "template_id": record.template_id, "column": record.column}
+        self.counts[record.column] += 1
+        self.receipt.selected_bytes += record.length
+        self.receipt.selected_records += 1
+        if self.aggregate is None:
+            self.aggregate = SessionAggregate.from_event(parsed)
+        else:
+            self.aggregate.add(parsed)
 
     def _validate(self, record: Posting, raw: bytes, start: int, block: str,
-                  bundle: ModelBundle) -> tuple[ParsedLogRecord, str]:
+                  bundle: ModelBundle, *, parsed: ParsedLogRecord | None = None) -> tuple[ParsedLogRecord, str]:
         relative = record.offset - start
         data = raw[relative:relative + record.length]
         if record.offset:
@@ -481,17 +518,26 @@ class Retrieval:
         if payload_limit is None:
             payload = data[:-1].removesuffix(b"\r") if data.endswith(b"\n") else data
             payload_limit = min(MAX_PAYLOAD, len(payload))
-        parsed = parse_line(data, record.line, max_record_bytes=max(1, payload_limit))
-        if (not isinstance(parsed, ParsedLogRecord) or parsed.block_ids != (block,)
+        if parsed is None:
+            parsed = parse_line(data, record.line, max_record_bytes=max(1, payload_limit))
+        if (not isinstance(parsed, ParsedLogRecord)
                 or parsed.timestamp.isoformat() != record.timestamp or parsed.level != record.severity
                 or parsed.template_id != record.template_id):
-            raise ValueError("Selected bytes do not reproduce the trusted eligible event")
+            raise ValueError("Selected bytes do not reproduce the trusted indexed event")
         description = next(self.receipt.rows(
             self.index, "SELECT component, normalized_template FROM templates WHERE template_id = ?", (record.template_id,),
         ), None)
         if description is None or tuple(description) != (parsed.component, parsed.template):
             raise ValueError("Parsed component or normalized template differs from the index")
+        if record.column < 0:
+            associated = {row[0] for row in self.receipt.rows(
+                self.index, "SELECT block_id FROM event_blocks WHERE line_number = ?", (record.line,),
+            )}
+            if block not in associated or len(associated) < 2 or associated != set(parsed.block_ids):
+                raise ValueError("Excluded context does not reproduce the indexed associations")
+            return parsed, hashlib.sha256(data).hexdigest()
         vocabulary = bundle.schema.vocabulary
-        if vocabulary.indices.get(parsed.template_id, vocabulary.unknown_index) != record.column:
-            raise ValueError("Selected bytes map to a different feature column")
+        if (parsed.block_ids != (block,)
+                or vocabulary.indices.get(parsed.template_id, vocabulary.unknown_index) != record.column):
+            raise ValueError("Selected bytes differ from the indexed eligible event or feature column")
         return parsed, hashlib.sha256(data).hexdigest()

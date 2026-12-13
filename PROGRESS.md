@@ -295,4 +295,21 @@ Added the session-scoped EvidenceCore POST with a 1 KiB JSON intake, one worker-
 
 The API exposes an ephemeral display summary and the CLI retains the full private witness. Browser cancellation can leave the current worker running. The trusted-index assumption, numerical limits and existing benchmark gates remain in effect. The browser measurements describe individual synthetic uploads on Windows x86-64.
 
-**Next task · Task 7.1 — Frozen Comparative EvidenceCore Retrieval Benchmark.**
+**Next task · Task 7.1A — EvidenceCore benchmark harness and workload freeze.**
+
+## 13 December 2026 · Task 7.1A frozen · EvidenceCore retrieval benchmark
+
+Added the offline harness, strong comparators, reference scorer and oracle, receipt scheduler, and private manifest tooling. The [implementation guide](docs/evidencecore_benchmark.md) records the method inventory, reproduction commands, accounting and prospective deviations.
+
+The chronological training membership split into 136,408 development and 136,494 reserved sessions. Of 67 identified development IDs, 15 were in the reserved half, leaving 136,479 eligible reserved members. The freeze enrolled 128 per historical label. A single original-source pass reconstructed 16 uploads containing 653,601 bytes and 4,619 eligible records out of 1,577,982,906 bytes and 11,175,629 source lines. All 256 original and stored aggregates reconciled, including compacted line bounds and exact frozen scores. The stored predictions were 142 normal and 114 anomalous. No overflow split or enrollment shortfall occurred.
+
+### Verification
+
+- Prepared the capture workload using the approved membership and read-only original database, checked isolated stored severity counts, then published with the freeze pipeline's canonical assembly and same-volume publication. This reused the staged captures and avoided a second source pass. `python -m logintel.benchmark inspect <manifest> --expected-id 3400b8cfe6da063e1ac2fe94416271d95fab5a6d034a20a3f62015dfdbbee489` verified 59 workload files, 77 implementation files and the protocol hashes. The private Codex visualization directory contains `evidencecore-7.1a-freeze/manifest.json` and the inspection receipt.
+- `python -m logintel.benchmark smoke --data-root <verified-local-root> --output <private-development-directory> --development-trace <approved-training-trace>` finished in 151.40 s. It exercised 952 standard requests and independently checked all 880 accepted certificates. The fixtures returned 42 insufficient-evidence, two numerical-ambiguity and 28 unscorable responses. Eight additional objective sensitivity probes replayed successfully. A strict budget probe abstained before source I/O. The oracle reported 29 optima and four size shortfalls. Fourteen disposable-copy integrity checks passed, including the declared out-of-trust pre-generation edit under trusted-local policy and rejection under strict hashing.
+- `.\.venv\Scripts\python.exe -m pytest --tb=short` passed 311 tests in 103.54 s, including the original 303 and eight new benchmark regressions. `npm.cmd test` in `frontend/` passed all 34 tests in 16.85 s. `.\.venv\Scripts\python.exe -m ruff check .`, `.\.venv\Scripts\python.exe -m pip check`, and `git diff --check` passed. Eight representative data, artifact, SQLite, source log, Python environment and Node build paths matched `git check-ignore -v`.
+- Before and after inventories matched sizes and modification times for 305 original files and SHA-256 for 183 of those files. The source and training database identities independently matched their pinned digests. Validation and test numerical matrices stayed unopened, and the bundle, thresholds and stored user analyses were preserved.
+
+The manifest schedules 301,056 reserved requests across 14 methods, three objectives, two trust policies, two limits, and seven passes. No reserved retrieval method ran. Reconstructed captures compact the original physical layout. The receipt instruments application-level source reads and bounded metadata queries. SQLite VFS, physical I/O and network traffic remain unmeasured. Task 7.1B is pending separate approval.
+
+**Next gate · Task 7.1B — Execute the frozen comparative retrieval benchmark after separate approval.**

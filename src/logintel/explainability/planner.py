@@ -100,7 +100,9 @@ def choose_candidate(scorer: CountScorer, counts: list[int], pending: Iterable[P
         if planner.strategy == "joint":
             capped = min(gain, cap) if cap > 0 else gain
             rank = (-float(capped / cost), cost)
-        elif planner.strategy in ("lowest-bytes", "lowest-bytes-pairs"):
+        elif planner.strategy == "lowest-bytes-pairs":
+            rank = (Fraction(size, count), Fraction(calls, count), -gain)
+        elif planner.strategy == "lowest-bytes":
             rank = (size, calls, -gain)
         else:
             rank = (-gain, cost)
@@ -110,10 +112,11 @@ def choose_candidate(scorer: CountScorer, counts: list[int], pending: Iterable[P
     return best, unaffordable
 
 
-def _preflight_replay(postings: Iterable[Posting], retrieval: Retrieval, trust: str, replay: Limits) -> None:
+def _preflight_replay(postings: Iterable[Posting], retrieval: Retrieval, trust: str, replay: Limits, *,
+                      alpha: int = 1, beta: int = 64) -> None:
     index = retrieval.index
     caps = replay.for_upload(index.size, index.summary.diagnostics.physical_lines)
-    plan = coalesce(postings)
+    plan = coalesce(postings, alpha=alpha, beta=beta)
     size, calls, count = total_price(plan, MAX_SPAN)
     if trust == "whole-source-hash":
         size += index.size
@@ -135,7 +138,7 @@ def _sufficient(scorer: CountScorer, counts: list[int], session: Session, cap: i
 
 
 def _acquire(session: Session, retrieval: Retrieval, scorer: CountScorer, bundle: ModelBundle,
-             planner: Planner, receipt: Receipt) -> tuple[Proof | None, str]:
+             planner: Planner, receipt: Receipt, *, fixed_cover=coalesce) -> tuple[Proof | None, str]:
     cap = receipt.limits["completions"]
     if planner.strategy == "full":
         return None, "full_indexed_method"
@@ -160,15 +163,27 @@ def _acquire(session: Session, retrieval: Retrieval, scorer: CountScorer, bundle
         if candidate is None:
             prefix = "candidate_budget" if unaffordable else "no_helpful_candidate"
             return None, f"{prefix}:{reason}"
+        size, calls, count = candidate.price(planner.max_span)
+        receipt.planning_actions.append({
+            "lines": [record.line for record in candidate.records], "simulated": planner.simulate,
+            "guarded_bytes": size, "read_calls": calls,
+            "cost_per_line": [planner.alpha * size + planner.beta * calls, count],
+        })
         if planner.simulate:
             for record in candidate.records:
                 staged[record.line] = record
                 virtual[record.column] += 1
             simulation_cap = min(cap, (scorer.limit - scorer.rows - 1) // 2)
-            proof, reason = _sufficient(scorer, virtual, session, simulation_cap)
+            rows_before = scorer.rows
+            started = perf_counter_ns()
+            try:
+                proof, reason = _sufficient(scorer, virtual, session, simulation_cap)
+            finally:
+                receipt.simulation_rows += scorer.rows - rows_before
+                receipt.planning_ns += perf_counter_ns() - started
             if proof is None:
                 continue
-            plan = tuple(coalesce(staged.values(), alpha=planner.alpha, beta=planner.beta, max_span=planner.max_span))
+            plan = tuple(fixed_cover(staged.values(), alpha=planner.alpha, beta=planner.beta, max_span=planner.max_span))
             if not receipt.fits(*total_price(plan, planner.max_span)):
                 return None, "simulated_set_budget"
         else:
@@ -181,15 +196,19 @@ def _acquire(session: Session, retrieval: Retrieval, scorer: CountScorer, bundle
 
 
 def _full(session: Session, retrieval: Retrieval, scorer: CountScorer, bundle: ModelBundle, planner: Planner,
-          trust: str, replay: Limits) -> Proof:
+          trust: str, replay: Limits, *, replay_pricing=(1, 64), fixed_cover=coalesce) -> Proof:
     if len(session.postings) != session.full["eligible_count"]:
         raise EvidenceError("budget_exhausted", "Full witness exceeds the selected-record representation limit")
     if min(scorer.limit - scorer.rows, retrieval.receipt.limits["completions"]) < 1:
         raise EvidenceError("budget_exhausted", "No reserved work remains for the full singleton")
-    plan = tuple(coalesce((record for record in session.postings if record.line not in retrieval.credited),
-                          alpha=planner.alpha, beta=planner.beta, max_span=planner.max_span))
-    _preflight_replay(session.postings, retrieval, trust, replay)
+    plan = tuple(fixed_cover((record for record in session.postings if record.line not in retrieval.credited),
+                             alpha=planner.alpha, beta=planner.beta, max_span=planner.max_span))
+    _preflight_replay(session.postings, retrieval, trust, replay, alpha=replay_pricing[0], beta=replay_pricing[1])
     retrieval.fetch(plan, session.aggregate.block_id, bundle, phase_name="fallback")
+    return _full_proof(session, retrieval, scorer)
+
+
+def _full_proof(session: Session, retrieval: Retrieval, scorer: CountScorer) -> Proof:
     if retrieval.aggregate != session.aggregate or tuple(retrieval.counts) != session.ceiling:
         raise ValueError("Retrieved full aggregate differs from the original")
     proof = scorer.prove(retrieval.counts, 1)
@@ -206,9 +225,49 @@ def _execution(receipt: Receipt, verification: str, planner: Planner) -> dict:
     }}
 
 
+def seal(session, retrieval, scorer, profile, proof, trust, replay_limits, *, replay_pricing=(1, 64)) -> dict:
+    if len(retrieval.credited) == session.full["eligible_count"] and retrieval.aggregate != session.aggregate:
+        raise ValueError("The complete retrieved aggregate differs from the original")
+    if proof.completions == 1 and proof.minimum.hex() != session.full["score"]:
+        raise ValueError("Singleton score differs from the original full score")
+    _preflight_replay(
+        (record for record in session.postings if record.line in retrieval.credited), retrieval, trust, replay_limits,
+        alpha=replay_pricing[0], beta=replay_pricing[1],
+    )
+    records = [retrieval.credited[line] for line in sorted(retrieval.credited)]
+    return semantic_document(session, retrieval.counts, records, profile,
+                             scorer.outward_bounds(retrieval.counts), proof, trust)
+
+
+def seal_and_replay(store, bundle, analysis, block, trust, semantic, receipt, planner, replay_limits, *,
+                    replay_pricing=(1, 64), attribution=None) -> dict:
+    witness_id = json_identity(semantic)
+    candidate = {"witness_id": witness_id, "semantic": semantic, "execution": _execution(receipt, "incomplete", planner)}
+    payload = canonical(candidate)
+    replay_started = perf_counter_ns()
+    replay = verify(store, bundle, analysis, block, trust, payload, expected_id=witness_id,
+                    limits=replay_limits, alpha=replay_pricing[0], beta=replay_pricing[1])
+    execution = candidate["execution"]
+    execution.update(replay=replay["execution"], verification=replay["execution"]["verification"],
+                     witness_input_bytes=len(payload), generation_duration_ns=replay_started - receipt.started)
+    if attribution is not None:
+        execution["attribution"] = attribution
+    wire_bytes = len(canonical(candidate))
+    elapsed = perf_counter_ns() - receipt.started
+    execution["end_to_end_ns"] = elapsed
+    wire_bytes += len(f',"end_to_end_ns":{elapsed}')
+    if replay["status"] != "verified" or wire_bytes > MAX_WITNESS_BYTES:
+        status, causes = ("budget_exhausted", ["Witness and receipts exceed the serialization limit"])
+        if replay["status"] != "verified":
+            status, causes = replay["status"], replay["causes"]
+        return {"status": status, "causes": causes, "witness_id": None, "execution": execution}
+    return candidate
+
+
 def generate(store: AnalysisStore, bundle: ModelBundle, analysis: str, block: str, trust: str, *,
              limits: Limits = DEFAULT_LIMITS, replay_limits: Limits | None = None, planner: Planner = DEFAULT_PLANNER,
              include_contributions: bool = False,
+             replay_pricing: tuple[int, int] = (1, 64),
              ) -> dict:
     """Select evidence, then certify only when a fresh independent replay succeeds."""
     receipt = Receipt(planner.strategy + "/1")
@@ -231,32 +290,12 @@ def generate(store: AnalysisStore, bundle: ModelBundle, analysis: str, block: st
                         status = "insufficient_evidence"
                     raise EvidenceError(status, "The planner stopped without a proof")
                 receipt.fallback_reason = reason
-                proof = _full(session, retrieval, scorer, bundle, planner, trust, replay_limits)
-            if len(retrieval.credited) == session.full["eligible_count"] and retrieval.aggregate != session.aggregate:
-                raise ValueError("The complete retrieved aggregate differs from the original")
-            if proof.completions == 1 and proof.minimum.hex() != session.full["score"]:
-                raise ValueError("Singleton score differs from the original full score")
-            _preflight_replay(
-                (record for record in session.postings if record.line in retrieval.credited), retrieval, trust, replay_limits,
-            )
-            records = [retrieval.credited[line] for line in sorted(retrieval.credited)]
-            semantic = semantic_document(session, retrieval.counts, records, profile,
-                                         scorer.outward_bounds(retrieval.counts), proof, trust)
+                proof = _full(session, retrieval, scorer, bundle, planner, trust, replay_limits,
+                              replay_pricing=replay_pricing)
+            semantic = seal(session, retrieval, scorer, profile, proof, trust, replay_limits,
+                            replay_pricing=replay_pricing)
             attribution = scorer.full_attribution() if include_contributions else None
-        witness_id = json_identity(semantic)
-        candidate = {"witness_id": witness_id, "semantic": semantic, "execution": _execution(receipt, "incomplete", planner)}
-        replay = verify(store, bundle, analysis, block, trust, canonical(candidate), expected_id=witness_id,
-                        limits=replay_limits)
-        candidate["execution"]["replay"] = replay["execution"]
-        candidate["execution"]["verification"] = replay["execution"]["verification"]
-        candidate["execution"]["end_to_end_ns"] = perf_counter_ns() - receipt.started
-        if replay["status"] != "verified":
-            return {"status": replay["status"], "causes": replay["causes"], "witness_id": None,
-                    "execution": candidate["execution"]}
-        if attribution is not None:
-            candidate["execution"]["attribution"] = attribution
-        if len(canonical(candidate)) > MAX_WITNESS_BYTES:
-            raise EvidenceError("budget_exhausted", "Witness and receipts exceed the serialization limit")
-        return candidate
+        return seal_and_replay(store, bundle, analysis, block, trust, semantic, receipt, planner, replay_limits,
+                               replay_pricing=replay_pricing, attribution=attribution)
     except OPERATION_ERRORS as error:
         return failure(error, receipt, causes=causes)

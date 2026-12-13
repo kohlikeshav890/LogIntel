@@ -31,6 +31,7 @@ from .witness import canonical, parse_witness, semantic_document
 def open_verified_session(store: AnalysisStore, bundle: ModelBundle, analysis: str, block: str, trust: str,
                           limits: Limits, receipt: Receipt, *, selected: set[int] | None = None,
                           claimed_binding: dict | None = None, claimed_profile: dict | None = None,
+                          retain_context: bool = False, defer_source_hash: bool = False,
                           ) -> Iterator[tuple[Session, Retrieval, CountScorer, dict]]:
     if (not re.fullmatch(ANALYSIS_ID_PATTERN, analysis) or len(block) > 128 or not BLOCK_ID.fullmatch(block)
             or trust not in TRUST_POLICIES):
@@ -47,18 +48,23 @@ def open_verified_session(store: AnalysisStore, bundle: ModelBundle, analysis: s
         with numeric_profile(bundle) as profile:
             if claimed_profile is not None and canonical(claimed_profile) != canonical(profile):
                 raise EvidenceError("unsupported_input", "Witness numerical build or runtime differs")
-            session = reconcile(index, bundle, block, lines, receipt, selected=selected, binding=binding)
+            session = reconcile(index, bundle, block, lines, receipt, selected=selected, binding=binding,
+                                retain_context=retain_context)
+            receipt.original = session.full
             scorer = CountScorer(bundle, session.ceiling, receipt.limits["proof_rows"])
             try:
                 original = scorer.score(session.ceiling)
-                if original.hex() != session.full["score"] or (original >= session.threshold) != session.anomalous:
+                receipt.score_parity = (original.hex() == session.full["score"]
+                                        and (original >= session.threshold) == session.anomalous)
+                if not receipt.score_parity:
                     raise ValueError("Stored batched prediction differs from the canonical full-row prediction")
                 retrieval = Retrieval(index, stream, receipt)
-                if trust == "whole-source-hash":
+                if trust == "whole-source-hash" and not defer_source_hash:
                     retrieval.verify_source()
                 yield session, retrieval, scorer, profile
             finally:
                 receipt.proof_rows = scorer.rows
+                receipt.transform_rows = scorer.transform_rows
 
 
 def failure(error: Exception, receipt: Receipt, *, causes: tuple[str, ...] = ()) -> dict:
@@ -78,10 +84,13 @@ OPERATION_ERRORS = (
 
 
 def verify(store: AnalysisStore, bundle: ModelBundle, analysis: str, block: str, trust: str,
-           payload: bytes, *, expected_id: str | None = None, limits: Limits = DEFAULT_LIMITS) -> dict:
+           payload: bytes, *, expected_id: str | None = None, limits: Limits = DEFAULT_LIMITS,
+           alpha: int = 1, beta: int = 64) -> dict:
     """Reopen the supplied trusted analysis and establish every asserted semantic field."""
     receipt = Receipt("independent-replay/1")
     try:
+        if type(alpha) is not int or type(beta) is not int or not 1 <= alpha <= 4096 or not 0 <= beta <= 4096:
+            raise EvidenceError("unsupported_input", "Unsupported replay cost parameters")
         if expected_id is not None and (not isinstance(expected_id, str) or not SHA256.fullmatch(expected_id)):
             raise EvidenceError("unsupported_input", "Expected witness identity must be a lowercase SHA-256")
         document = parse_witness(payload, expected_id)
@@ -101,7 +110,7 @@ def verify(store: AnalysisStore, bundle: ModelBundle, analysis: str, block: str,
                     posting.line, posting.offset, posting.length, posting.template_id, posting.column
                 ):
                     raise ValueError("Selected record binding differs from the trusted posting")
-            retrieval.fetch(tuple(coalesce(session.postings)), block, bundle, phase_name="replay",
+            retrieval.fetch(tuple(coalesce(session.postings, alpha=alpha, beta=beta)), block, bundle, phase_name="replay",
                             expected_digests={record["line"]: record["raw_sha256"] for record in records})
             retrieved_records = list(retrieval.credited.values())
             if records != retrieved_records or retrieval.counts != semantic["verified"]:

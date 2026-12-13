@@ -165,6 +165,7 @@ class CountScorer:
         self.ceiling = ceiling
         self.limit = rows
         self.rows = 0
+        self.transform_rows = 0
         self.model = bundle._model
         if (type(self.model) is not LogisticAnomaly or bundle.schema.configuration != "A"
                 or bundle.schema.dimension != DIMENSION or not 0 < bundle.threshold < 1
@@ -186,6 +187,7 @@ class CountScorer:
             raise EvidenceError("unsupported_input", "Deployed intermediate logits may overflow")
 
     def contributions(self, counts: Sequence[int]) -> tuple[Fraction, ...]:
+        self.transform_rows += 1
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 transformed = self.scaler.transform(count_row(counts))
