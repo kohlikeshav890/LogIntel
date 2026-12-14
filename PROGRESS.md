@@ -313,3 +313,31 @@ The chronological training membership split into 136,408 development and 136,494
 The manifest schedules 301,056 reserved requests across 14 methods, three objectives, two trust policies, two limits, and seven passes. No reserved retrieval method ran. Reconstructed captures compact the original physical layout. The receipt instruments application-level source reads and bounded metadata queries. SQLite VFS, physical I/O and network traffic remain unmeasured. Task 7.1B is pending separate approval.
 
 **Next gate · Task 7.1B — Execute the frozen comparative retrieval benchmark after separate approval.**
+
+## 13 December 2026 · Task 7.1B in progress · P1.01 checkpoint
+
+Verified the original manifest after commit `c6c37ea`, including its 59 workload files, 77 implementation files, protocol hashes, frozen bundle and runtime. Published the separate prospective execution scope `a5337190f243c8d2dd01b5d025bad92892791cac426d22cc6707f23c10de3e88`. It defines P1, P2 and P3 in the requested order as eight matched capture waves per stage and preserves original request identities, method configuration and pass definitions. The initial estimate from 952 development requests and bounded audit and commit calibration was 2.29 h for P1 and 13.51 h for all stages.
+
+P1.01 completed 6,272 of P1's 50,176 requests on `normal-01` and `anomaly-01` in 1,472.15 s. The census matched all 6,272 original request IDs. All original scores matched exactly. All 5,824 accepted certificates passed independent audit, witness identities were stable across passes, and the remaining 448 metadata requests supplied explicit abstentions. All 14 integrity cases met expectations. The separate synthetic suite audited 802 certificates across 868 requests. The oracle computed 65 exact optima for the original enrolled population and recorded 191 size shortfalls.
+
+At this checkpoint B3 one-pass had the lowest indexed acquisition and replay-inclusive costs in both trust policies at equal coverage. Online joint was faster than B3 one-pass on warm median latency, but had higher acquisition cost. The checkpoint covers 32 sessions, and the original P1 workload gates remain open. See the [checkpoint report](docs/evidencecore_benchmark_results.md) for both complete method tables, strata, and diagnostics. The private receipt database measured 37,171,200 bytes at the checkpoint.
+
+Original-artifact inventory matched the Task 7.1A snapshot for all 305 files, with 183 content hashes checked. `python -m pytest --tb=short` passed all 311 tests in 122.64 s, and `npm.cmd test` passed all 34 frontend tests in 16.08 s. Ruff, pip check and Git diff checks passed, and eight representative generated paths matched Git ignore rules.
+
+Resumed the authorized staged runner with `--through P1.08`. It loaded 6,272 completed receipts and skipped P1.01.
+
+**Next gate · Finish P1 in frozen wave order. P2 and P3 remain pending.**
+
+## 13 December 2026 · Task 7.1B P1 complete · Technical cost claim failed
+
+Completed all 50,176 P1 requests across 256 sessions, both trust policies and seven passes in 3 h 12 min 50 s of execution. The [full P1 report](docs/evidencecore_benchmark_results.md) contains all 14 method comparisons, coverage and witness modes, phase counters, direct fixed-K and fallback outcomes, paired differences, class and empty-witness strata, oracle diagnostics and the original gate decisions.
+
+Correctness, stable identities, coverage, median latency and proper witnesses for both labels passed. All 46,592 accepted certificates passed the independent audit, all original scores and decisions matched exactly, and all 14 integrity checks met expectations. P1's other 3,584 requests produced explicit metadata abstentions.
+
+B3 one-pass had the lowest indexed generation and replay-inclusive cost under both trust policies at 100% verified coverage. Online joint used 14.34% more generation cost and 7.71% more combined cost than B3 one-pass in the trusted-local comparison, with a 104.70 ms lower median warm latency. It saved 7.13% in generation versus B4, below the required 20%. The replay-inclusive and empty-insufficient cost gates failed. Under strict trust, the fused full scan was the lowest-cost certifying method.
+
+The original freeze passed inspection after P1. All 305 original artifacts matched their inventory metadata and 183 content hashes matched. The private checkpoint `checkpoint-50176-21412506/` preserves the complete receipt inventory, machine-readable report, P1-only SQLite archive and audit. The archive was verified against the working database by its ordered raw receipt payload. The 311 Python and 34 frontend regressions, Ruff, pip check, Git diff and ignore checks passed during this task.
+
+Stopped the already-started P2 continuation when the owner narrowed the task to P1. Its 204 committed receipts remain in the working database without outcome analysis. P3 has zero receipts. No new benchmark ran after the stop. The report lists separate future PowerShell commands for both pending stages.
+
+**Next gate · P2 and P3 remain pending. Task 7.2 remains a separate independent audit.**
