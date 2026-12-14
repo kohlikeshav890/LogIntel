@@ -341,3 +341,15 @@ The original freeze passed inspection after P1. All 305 original artifacts match
 Stopped the already-started P2 continuation when the owner narrowed the task to P1. Its 204 committed receipts remain in the working database without outcome analysis. P3 has zero receipts. No new benchmark ran after the stop. The report lists separate future PowerShell commands for both pending stages.
 
 **Next gate · P2 and P3 remain pending. Task 7.2 remains a separate independent audit.**
+
+## 14 December 2026 · Task 7.2 complete · Independent EvidenceCore audit
+
+The [private independent audit](docs/audits/final_independent_audit.md) rates the local application and the P1 experimental record **PASS WITH REQUIRED FIXES**. The prespecified cost-improvement hypothesis **failed**. Both policies reproduced nine passes and five failures. Trusted-local online joint cost 14.34% more to generate and 7.71% more including replay than B3 one-pass. Its lower warm median latency is exploratory.
+
+Ran independent PowerShell here-strings through `.\.venv\Scripts\python.exe -B -` with the P1-only archive opened using `mode=ro&immutable=1`. SQLite integrity, frozen identities, 256 enrollments, 4,619 source positions and all 50,176 distinct scheduled requests reconciled. Recomputed the accepted boxes and receipt metrics without calling the benchmark reporter. All original scores and decisions matched. No invalid acceptance was found among 46,592 accepted receipts. Used disposable inputs for fault probes. The working database stayed closed. No validation or test numerical matrices were needed.
+
+Ran `.\.venv\Scripts\python.exe -m pytest --tb=short` once with 311 passed in 235.42 s. The same interpreter passed `-m ruff check .` and `-m pip check`. In `frontend/`, `npm.cmd test` passed 34 tests in four files in 36.97 s. `npm.cmd run typecheck`, `npm.cmd run lint` and `npm.cmd run build` passed. Vite built 2,399 modules in 3.19 s. `git diff --check` and a separate whitespace check of the new report passed.
+
+No audit execution blockers. Final sign-off requires coverage of the executing sigmoid provider and consistent UI verification of certified summaries. The audit also records witness round-trip, worker cancellation, warning reconciliation and reporting issues. No fixes, model changes or benchmark executions were made.
+
+**Next gate · Address the required corrections in audit section 15 and verify the local MVP separately. P2 and P3 remain stopped.**
