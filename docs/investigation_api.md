@@ -46,9 +46,11 @@ POST to the completed session's `evidencecore` action with an uncompressed `appl
 {"trust":"whole-source-hash","budget":"budgeted"}
 ```
 
-The allowlist is `trusted-local` or `whole-source-hash` for `trust` and `standard` or `budgeted` for `budget`. Standard uses the offline profile. Budgeted applies 8 KiB, eight source reads and sixteen selected records per generation or replay phase. Whole-source hashing is charged to each phase. The offline numerical, planner, metadata and witness bounds are unchanged. One investigation can run at a time, with mutual exclusion between EvidenceCore and active uploads. The local request stays open for worker-thread processing. Navigating away or cancelling in the browser can leave the worker running until it finishes.
+The allowlist is `trusted-local` or `whole-source-hash` for `trust` and `standard` or `budgeted` for `budget`. Standard uses the offline profile. Budgeted applies 8 KiB, eight source reads and sixteen selected records per generation or replay phase. Whole-source hashing is charged to each phase. One investigation can run at a time, with mutual exclusion between EvidenceCore and active uploads. If a request is cancelled, the worker retains its slot and storage until it finishes. Shutdown drains those workers before closing the store.
 
 HTTP 200 uses a discriminated `status` and echoes `analysis_id`, `session_id`, `trust` and `budget`. Responses carry `Cache-Control: no-store`.
+
+The current summary requires evaluator `canonical-single-csr/2`. The client checks certified results against the submitted configuration and loaded session, including the inclusive anomaly threshold and strict normal threshold. An inconsistent response displays a sanitized error and can be retried with the existing generate action. Changing the configuration clears the displayed result. The backend establishes the proof by replaying the full witness.
 
 | Certified response field | Meaning |
 | --- | --- |

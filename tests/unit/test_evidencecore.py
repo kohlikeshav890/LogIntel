@@ -8,14 +8,17 @@ from fractions import Fraction
 from io import BytesIO
 from itertools import product
 from math import inf, nextafter
+from pathlib import Path
 
 import numpy as np
 import pytest
-from scipy.special import expit, logit
+from scipy.special import _special_ufuncs, expit, logit
+from sklearn.linear_model import _base
 
 from logintel.api.analysis_store import INDEX_NAME, SOURCE_NAME, AnalysisStore
 from logintel.api.config import Settings
 from logintel.api.service import ModelService
+from logintel.explainability import bounds
 from logintel.explainability import planner as planning
 from logintel.explainability.bounds import (
     CountScorer,
@@ -183,6 +186,8 @@ def test_anomalous_partial_replays_and_identity_is_deterministic(anomalous, monk
     result = generate(store, bundle, analysis, BLOCK, LOCAL)
     assert_success(result, "partial", "anomalous")
     semantic = result["semantic"]
+    assert semantic["numeric_profile"]["evaluator"] == bounds.NUMERIC_EVALUATOR
+    assert result["execution"]["score_parity"] is True
     assert semantic["ceiling"][-1] == 2
     assert semantic["full"]["eligible_count"] == len(lines) - 1
     assert 0 < len(semantic["records"]) < len(lines) - 1
@@ -208,10 +213,79 @@ def test_nonempty_normal_partial_and_selected_equality(workspace):
     result = generate(store, bundle, analysis, BLOCK, LOCAL)
     assert_success(result, "partial", "normal")
     assert 0 < len(result["semantic"]["records"]) < 7
+    assert result["execution"]["score_parity"] is True
+    assert verify(store, bundle, analysis, BLOCK, LOCAL, canonical(result))["status"] == "verified"
     equality = upload(*[raw(f"anomaly {BLOCK}")] * 4)
     result = generate(store, bundle, equality, BLOCK, LOCAL)
     assert_success(result, "full", "anomalous")
     assert result["semantic"]["full"]["score"] == bundle.threshold.hex()
+
+
+def test_profile_binds_the_actual_sigmoid_artifact_and_rejects_changed_digest(anomalous, monkeypatch):
+    store, bundle, analysis, _ = anomalous
+    with bounds.numeric_profile(bundle) as original:
+        assert original["evaluator"] == "canonical-single-csr/2"
+    with bounds.numeric_profile(bundle) as again:
+        assert again == original
+    assert _base.expit is _special_ufuncs.expit
+    provider = _special_ufuncs.__name__
+    build = bounds._build_identity()
+    assert build["implementation"][provider] == hashlib.sha256(
+        Path(_special_ufuncs.__file__).read_bytes()
+    ).hexdigest()
+    assert "sklearn.linear_model._logistic" in build["implementation"]
+    result = generate(store, bundle, analysis, BLOCK, LOCAL)
+    changed = {**build, "implementation": {**build["implementation"], provider: "0" * 64}}
+    monkeypatch.setattr(bounds, "_build_identity", lambda: changed)
+    with bounds.numeric_profile(bundle) as profile:
+        assert profile["runtime_id"] != original["runtime_id"]
+    assert verify(store, bundle, analysis, BLOCK, LOCAL, canonical(result))["status"] == "unsupported_input"
+
+
+def test_profile_fails_closed_with_missing_provider_artifact(anomalous, monkeypatch, tmp_path):
+    store, bundle, analysis, _ = anomalous
+    with monkeypatch.context() as patch:
+        patch.setattr(_special_ufuncs, "__file__", str(tmp_path / "missing-sigmoid"))
+        # Use a fresh build identity as at the start of a process.
+        patch.setattr(bounds, "_build_identity", bounds._build_identity.__wrapped__)
+        result = generate(store, bundle, analysis, BLOCK, LOCAL)
+    assert result["status"] == "unsupported_input"
+    assert result["witness_id"] is None
+
+
+def test_profile_rejects_unexpected_active_sigmoid(anomalous, monkeypatch):
+    store, bundle, analysis, _ = anomalous
+    monkeypatch.setattr(_base, "expit", np.exp)
+    result = generate(store, bundle, analysis, BLOCK, LOCAL)
+    assert result["status"] == "unsupported_input"
+    assert result["witness_id"] is None
+
+
+def test_attributed_witness_final_envelope_replays(anomalous):
+    store, bundle, analysis, _ = anomalous
+    ordinary = generate(store, bundle, analysis, BLOCK, LOCAL)
+    attributed = generate(store, bundle, analysis, BLOCK, LOCAL, include_contributions=True)
+    assert_success(attributed, "partial", "anomalous")
+    assert attributed["witness_id"] == ordinary["witness_id"]
+    expected = attributed["witness_id"]
+    assert verify(store, bundle, analysis, BLOCK, LOCAL, canonical(attributed), expected_id=expected)["status"] == "verified"
+    attributed["execution"]["attribution"]["deployed_logit"] = 0.125
+    assert verify(store, bundle, analysis, BLOCK, LOCAL, canonical(attributed), expected_id=expected)["status"] == (
+        "integrity_failure"
+    )
+
+
+@pytest.mark.parametrize("trust", [LOCAL, STRICT])
+def test_production_rejects_lost_index_warnings(anomalous, trust):
+    store, bundle, analysis, _ = anomalous
+    original = generate(store, bundle, analysis, BLOCK, trust)
+    assert_success(original, "partial", "anomalous")
+    assert set(original["semantic"]["full"]["warnings"]) == {
+        "uncertain_completeness", "unknown_templates", "multi_block_evidence_excluded",
+    }
+    edit_index(store, analysis, "UPDATE sessions SET warnings = '[]' WHERE block_id = 'blk_62'")
+    assert generate(store, bundle, analysis, BLOCK, trust)["status"] == "integrity_failure"
+    assert verify(store, bundle, analysis, BLOCK, trust, canonical(original))["status"] == "integrity_failure"
 
 
 def test_index_only_unscorable_and_strict_hash_budget(workspace):
@@ -388,6 +462,7 @@ def test_same_size_mutations_require_hash_for_normalization_equivalent_edits(wor
     ("bounds", "completions_evaluated", True),
     ("result", "evidence_mode", "full"),
     ("numeric_profile", "runtime_id", "2" * 64),
+    ("numeric_profile", "evaluator", "canonical-single-csr/1"),
 ])
 def test_rehashed_tampered_semantic_fields_fail(anomalous, section, key, new):
     store, bundle, analysis, _ = anomalous

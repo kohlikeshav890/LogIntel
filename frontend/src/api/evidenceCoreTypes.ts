@@ -63,7 +63,7 @@ export interface CertifiedInvestigation extends Investigation {
     source_bytes: number
     bundle_id: string
     feature_schema_id: string
-    numeric_profile: { evaluator: 'canonical-single-csr/1'; runtime_id: string;
+    numeric_profile: { evaluator: 'canonical-single-csr/2'; runtime_id: string;
       arithmetic: 'f32-transform/f64-scorer'; rounding: 'nearest-even' }
   }
   prediction: { score: number; score_hex: string; threshold: number; threshold_hex: string;

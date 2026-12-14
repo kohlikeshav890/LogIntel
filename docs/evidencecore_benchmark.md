@@ -52,6 +52,8 @@ Production joint planning and common replay retain the existing greedy span-capp
 
 ## Run the private commands
 
+The frozen P1 manifest belongs to the historical implementation. For its exact checkout, byte verification and compatible runtime, use the [historical reproduction procedure](audits/final_remediation.md#historical-reproduction).
+
 From the repository, set `$dataRoot` to the parent of the verified `HDFS_v1` installation and `$freeze` to a new private location outside the repository and OneDrive. The commands take local files only.
 
 ```powershell

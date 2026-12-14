@@ -1,5 +1,5 @@
 import type { AnalysisAccepted, AnalysisList, AnalysisSummary, ErrorResponse, Health, ModelMetadata } from './types'
-import type { EvidenceCoreOptions, EvidenceCoreResponse } from './evidenceCoreTypes'
+import type { CertifiedInvestigation, EvidenceCoreOptions, EvidenceCoreResponse } from './evidenceCoreTypes'
 import type { CursorPage, EvaluationReport, EvidenceFilters, EvidencePage, PredictionRequest, PredictionResponse, SessionDetail, SessionFilters, SessionSummary } from './investigationTypes'
 
 type ObjectData = Record<string, unknown>
@@ -134,7 +134,7 @@ const investigation = shape({
 const certified = shape({
   witness_id: id,
   binding: shape({ source_sha256: id, source_bytes: count, bundle_id: id, feature_schema_id: id, numeric_profile: shape({
-    evaluator: literal('canonical-single-csr/1'), runtime_id: id, arithmetic: literal('f32-transform/f64-scorer'),
+    evaluator: literal('canonical-single-csr/2'), runtime_id: id, arithmetic: literal('f32-transform/f64-scorer'),
     rounding: literal('nearest-even'),
   }) }),
   prediction: shape({ score: fraction, score_hex: hexFloat, threshold: fraction, threshold_hex: hexFloat,
@@ -159,12 +159,65 @@ const evidenceCore: Guard = (value) => object(value) && investigation(value) &&
   (value.status === 'certified' ? certified(value) :
     literal('integrity_failure', 'unsupported_input', 'unscorable', 'budget_exhausted',
       'numerical_ambiguity', 'insufficient_evidence')(value.status) && string(value.message))
+
+// Decode the canonical finite binary64 form emitted by Python's float.hex().
+function exactHex(encoded: string): number {
+  if (encoded === '0x0.0p+0') return 0
+  if (encoded === '-0x0.0p+0') return -0
+  const match = /^(-?)0x([01])\.([0-9a-f]{13})p([+-](?:0|[1-9][0-9]{0,3}))$/.exec(encoded)
+  if (!match || match[4] === '-0') return NaN
+  const exponent = Number(match[4])
+  const fractionBits = Number.parseInt(match[3] ?? '', 16)
+  if (exponent < -1022 || exponent > 1023
+      || (match[2] === '0' && (exponent !== -1022 || fractionBits === 0))) return NaN
+  const magnitude = (Number(match[2]) + fractionBits / 2 ** 52) * 2 ** exponent
+  return match[1] ? -magnitude : magnitude
+}
+
+export function matchesCertificate(result: CertifiedInvestigation, session: SessionDetail): boolean {
+  const { binding, prediction, proof, evidence, execution } = result
+  if (session.status !== 'scorable' || result.analysis_id !== session.analysis_id || result.session_id !== session.session_id
+      || binding.source_sha256 !== session.source_sha256 || binding.source_bytes !== session.source_bytes
+      || binding.bundle_id !== session.model.bundle_id || binding.feature_schema_id !== session.model.feature_schema_id
+      || prediction.score !== session.score || prediction.label !== session.label
+      || prediction.threshold !== session.model.threshold || evidence.eligible_records !== session.eligible_event_count) return false
+
+  const { score, threshold } = prediction
+  const [low, high] = proof.score_interval
+  const logitLow = exactHex(proof.logit_reference_hex[0])
+  const logitHigh = exactHex(proof.logit_reference_hex[1])
+  if (!Object.is(score, exactHex(prediction.score_hex)) || !Object.is(threshold, exactHex(prediction.threshold_hex))
+      || !Object.is(low, exactHex(proof.score_interval_hex[0])) || !Object.is(high, exactHex(proof.score_interval_hex[1]))
+      || !(logitLow <= logitHigh && low <= score && score <= high)
+      || !(prediction.label === 'anomalous' ? low >= threshold : high < threshold)
+      || !execution.generation || !execution.replay || proof.completions > 256) return false
+
+  const { mode, eligible_records: eligible, selected_records: selected, selected_bytes: bytes, references } = evidence
+  if (eligible < 1 || selected + evidence.omitted_records !== eligible || bytes > binding.source_bytes
+      || references.length !== Math.min(selected, 24) || evidence.references_truncated !== (selected > 24)) return false
+  if (mode === 'full' ? selected !== eligible || proof.method !== 'singleton' || proof.completions !== 1 || low !== high
+    : proof.method !== 'enumerated' || proof.completions < 2 || selected >= eligible
+      || (mode === 'index_only' ? selected !== 0 || bytes !== 0 : selected === 0)) return false
+
+  let previousLine = 0
+  let previousEnd = 0
+  let shownBytes = 0
+  for (const record of references) {
+    if (record.line <= previousLine || record.offset < previousEnd || record.length < 1 || record.column > 84
+        || record.offset + record.length > binding.source_bytes) return false
+    previousLine = record.line
+    previousEnd = record.offset + record.length
+    shownBytes += record.length
+  }
+  return evidence.references_truncated ? shownBytes + selected - references.length <= bytes : shownBytes === bytes
+}
 const errorEnvelope = shape({ error: shape({ code: string, message: string, details: listOf(shape({
   location: listOf((value) => string(value) || count(value)), code: string,
 })) }) })
 const messages: Record<string, string> = {
   network: 'Could not reach the LogIntel API. Check that the local backend is running and the browser origin is allowed.',
   unexpected_response: 'The API returned an unexpected response. Check the API base URL and backend version.',
+  invalid_evidencecore_response: 'The EvidenceCore response could not be verified for this session and configuration. Try generating the witness again.',
   model_unavailable: 'The backend is reachable. Check that its verified model bundle is configured and loaded.',
   analysis_unavailable: 'Saved analyses are unavailable. Check the local analysis storage configuration.',
   analysis_not_found: 'This analysis could not be found in local storage.',
@@ -264,12 +317,30 @@ export const api = {
       shape({ items: listOf(shape(session)), next_cursor: cursor }), { signal }),
   session: (analysisId: string, sessionId: string, page: string | null, signal?: AbortSignal) =>
     request<SessionDetail>(withParams(`${investigationPath(analysisId)}/sessions/${encodeURIComponent(sessionId)}`,
-      { template_cursor: page }), sessionDetail, { signal }),
+      { template_cursor: page }), (value) => object(value) && value.analysis_id === analysisId &&
+        value.session_id === sessionId && sessionDetail(value), { signal }),
   logs: (analysisId: string, filters: EvidenceFilters, page: string | null, signal?: AbortSignal) =>
     request<EvidencePage>(withParams(`${investigationPath(analysisId)}/logs`, { ...filters, cursor: page }), evidencePage, { signal }),
-  evidenceCore: (analysisId: string, sessionId: string, options: EvidenceCoreOptions) =>
-    request<EvidenceCoreResponse>(`${investigationPath(analysisId)}/sessions/${encodeURIComponent(sessionId)}/evidencecore`,
-      evidenceCore, { method: 'POST', body: JSON.stringify(options), headers: { 'Content-Type': 'application/json' } }),
+  evidenceCore: async (session: SessionDetail, options: EvidenceCoreOptions) => {
+    const { analysis_id: analysisId, session_id: sessionId } = session
+    try {
+      const result = await request<EvidenceCoreResponse>(
+        `${investigationPath(analysisId)}/sessions/${encodeURIComponent(sessionId)}/evidencecore`,
+        evidenceCore, { method: 'POST', body: JSON.stringify(options), headers: { 'Content-Type': 'application/json' } },
+      )
+      if (result.analysis_id !== analysisId || result.session_id !== sessionId
+          || result.trust !== options.trust || result.budget !== options.budget
+          || (result.status === 'certified' && !matchesCertificate(result, session))) {
+        throw new ApiError('invalid_evidencecore_response', 200)
+      }
+      return result
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'unexpected_response' && error.status === 200) {
+        throw new ApiError('invalid_evidencecore_response', error.status)
+      }
+      throw error
+    }
+  },
   evaluation: (signal?: AbortSignal) => request<EvaluationReport>('/evaluation', report, { signal }),
   predict: (payload: PredictionRequest) => request<PredictionResponse>('/predict', prediction, {
     method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' },

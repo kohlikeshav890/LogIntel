@@ -16,8 +16,10 @@ from threading import RLock
 
 import numpy as np
 import scipy.sparse._sparsetools as sparse_kernel
-import scipy.special._ufuncs as sigmoid_kernel
+import scipy.special._special_ufuncs as sigmoid_provider
+import scipy.special._ufuncs as sigmoid_exports
 import sklearn.linear_model._base as linear_runtime
+import sklearn.linear_model._logistic as logistic_runtime
 import sklearn.preprocessing._data as scaler_runtime
 import sklearn.utils.sparsefuncs as sparse_scaling
 from numpy._core import _multiarray_umath as numpy_kernel
@@ -33,12 +35,19 @@ from logintel.training.estimators import LogisticAnomaly
 from .limits import DIMENSION, EvidenceError
 
 _NUMERIC_LOCK = RLock()
+NUMERIC_EVALUATOR = "canonical-single-csr/2"
 
 
 @lru_cache(maxsize=1)
 def _build_identity() -> dict:
-    modules = (numpy_kernel, sparse_kernel, sigmoid_kernel, linear_runtime, scaler_runtime, sparse_scaling)
-    files = {module.__name__: Path(module.__file__) for module in modules}
+    modules = (numpy_kernel, sparse_kernel, sigmoid_exports, sigmoid_provider, logistic_runtime,
+               linear_runtime, scaler_runtime, sparse_scaling)
+    files = {}
+    for module in modules:
+        filename = getattr(module, "__file__", None)
+        if not filename:
+            raise EvidenceError("unsupported_input", f"Cannot locate numerical implementation {module.__name__}")
+        files[module.__name__] = Path(filename)
     files["python_executable"] = Path(sys.executable)
     if sys.platform == "win32":
         dll = f"python{sys.version_info.major}{sys.version_info.minor}.dll"
@@ -85,6 +94,9 @@ def numeric_profile(bundle: ModelBundle) -> Iterator[dict]:
         raise EvidenceError("unsupported_input", "Unsupported numerical runtime or backend")
     with _NUMERIC_LOCK, threadpool_limits(limits=1):
         _check_rounding()
+        # Binary LogisticRegression.predict_proba delegates to LinearClassifierMixin._predict_proba_lr.
+        if not isinstance(linear_runtime.expit, np.ufunc) or linear_runtime.expit is not sigmoid_provider.expit:
+            raise EvidenceError("unsupported_input", "Unsupported sigmoid provider for the fitted scorer")
         build = _build_identity()
         pools = threadpool_info()
         if any(pool["num_threads"] != 1 for pool in pools):
@@ -97,15 +109,18 @@ def numeric_profile(bundle: ModelBundle) -> Iterator[dict]:
             library["binary"] = _binary_hash(path)
             libraries.append(library)
         runtime_id = json_identity({**build, "libraries": sorted(libraries, key=json_identity)})
-        yield {"evaluator": "canonical-single-csr/1", "runtime_id": runtime_id,
+        yield {"evaluator": NUMERIC_EVALUATOR, "runtime_id": runtime_id,
                "arithmetic": "f32-transform/f64-scorer", "rounding": "nearest-even"}
         _check_rounding()
 
 
 @lru_cache(maxsize=16)
 def _binary_hash(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+    try:
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    except OSError as error:
+        raise EvidenceError("unsupported_input", "Cannot read an implementation artifact for the numerical profile") from error
 
 
 def validate_counts(counts: Sequence[int], dimension: int = DIMENSION) -> None:
@@ -211,9 +226,10 @@ class CountScorer:
             return None
         difference = abs(Fraction.from_float(deployed) - exact)
         return {
-            "terms": [(count, float(delta)) for count, delta in zip(self.ceiling, self.high, strict=True)],
-            "intercept": float(self.intercept), "reconstructed_logit": float(exact), "deployed_logit": deployed,
-            "absolute_logit_difference": float(difference), "exact_logit_parity": difference == 0,
+            "terms": [(count, float(delta).hex()) for count, delta in zip(self.ceiling, self.high, strict=True)],
+            "intercept": float(self.intercept).hex(), "reconstructed_logit": float(exact).hex(),
+            "deployed_logit": deployed.hex(), "absolute_logit_difference": float(difference).hex(),
+            "exact_logit_parity": difference == 0,
         }
 
     def real_bounds(self, lower: Sequence[int]) -> tuple[Fraction, Fraction]:

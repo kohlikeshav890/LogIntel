@@ -243,6 +243,8 @@ def seal_and_replay(store, bundle, analysis, block, trust, semantic, receipt, pl
                     replay_pricing=(1, 64), attribution=None) -> dict:
     witness_id = json_identity(semantic)
     candidate = {"witness_id": witness_id, "semantic": semantic, "execution": _execution(receipt, "incomplete", planner)}
+    if attribution is not None:
+        candidate["execution"]["attribution"] = attribution
     payload = canonical(candidate)
     replay_started = perf_counter_ns()
     replay = verify(store, bundle, analysis, block, trust, payload, expected_id=witness_id,
@@ -250,8 +252,6 @@ def seal_and_replay(store, bundle, analysis, block, trust, semantic, receipt, pl
     execution = candidate["execution"]
     execution.update(replay=replay["execution"], verification=replay["execution"]["verification"],
                      witness_input_bytes=len(payload), generation_duration_ns=replay_started - receipt.started)
-    if attribution is not None:
-        execution["attribution"] = attribution
     wire_bytes = len(canonical(candidate))
     elapsed = perf_counter_ns() - receipt.started
     execution["end_to_end_ns"] = elapsed

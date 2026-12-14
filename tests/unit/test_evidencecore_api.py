@@ -1,5 +1,6 @@
 """Test the EvidenceCore HTTP boundary with the actual offline engine and synthetic models."""
 
+import asyncio
 import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -254,3 +255,68 @@ def test_active_upload_blocks_investigation(inputs, app, monkeypatch):
         finally:
             release.set()
         assert pending.result(20).startswith(ROOT)
+
+
+@pytest.mark.parametrize("active", ["investigation", "upload"])
+def test_cancelled_request_keeps_slot_and_shutdown_waits_for_worker(app, monkeypatch, active):
+    entered, release, completed = Event(), Event(), Event()
+
+    async def exercise():
+        lifespan = app.router.lifespan_context(app)
+        await lifespan.__aenter__()
+        store = app.state.analysis_store
+        real_close = store.close
+        shutdown = pending = None
+
+        def close():
+            assert completed.is_set()
+            real_close()
+
+        try:
+            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as client:
+                records = {"file": ("synthetic.log", line("normal blk_639"))}
+                initial = await client.post(ROOT, files=records)
+                assert initial.status_code == 202
+                route = f"{initial.json()['status_url']}/sessions/blk_639/evidencecore"
+                original = planner.generate if active == "investigation" else store.run
+
+                def held(*args, **kwargs):
+                    entered.set()
+                    assert release.wait(10)
+                    result = original(*args, **kwargs)
+                    completed.set()
+                    return result
+
+                if active == "investigation":
+                    monkeypatch.setattr(planner, "generate", held)
+                    pending = asyncio.create_task(client.post(route, json=OPTIONS))
+                    limiter = app.state.evidencecore_slot
+                else:
+                    monkeypatch.setattr(store, "run", held)
+                    pending = asyncio.create_task(client.post(ROOT, files=records))
+                    limiter = app.state.analysis_slots
+                assert await asyncio.to_thread(entered.wait, 5)
+                pending.cancel()
+                await asyncio.sleep(0)
+                pending.cancel()
+                assert limiter.borrowed_tokens == 1
+                contested = await (client.post(ROOT, files=records) if active == "investigation"
+                                   else client.post(route, json=OPTIONS))
+                assert contested.status_code == 429
+                monkeypatch.setattr(store, "close", close)
+                shutdown = asyncio.create_task(lifespan.__aexit__(None, None, None))
+                await asyncio.sleep(0)
+                assert not shutdown.done() and not completed.is_set()
+        finally:
+            release.set()
+            if pending is not None:
+                with pytest.raises(asyncio.CancelledError):
+                    await pending
+            if shutdown is not None:
+                await shutdown
+            else:
+                await lifespan.__aexit__(None, None, None)
+        assert completed.is_set()
+        assert limiter.borrowed_tokens == 0
+
+    asyncio.run(exercise())

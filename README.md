@@ -8,22 +8,22 @@ The project provides CLIs to verify LogHub HDFS v1, build an audited SQLite bloc
 
 ## Local setup on Windows
 
-Use Python 3.11 where available. The package requires Python 3.11 or newer. Ingestion and splitting use the standard library. The optional `features` extra supplies NumPy and SciPy. The `training` extra installs the feature dependencies and the CPU training stack. From the repository root in PowerShell, substitute the path to your Python executable if you use a standalone interpreter.
+The local API, EvidenceCore demo and complete test suite use Windows x86-64 and the primary bundle's pinned CPython **3.12.14** runtime. Point `$pinnedPython` to that exact interpreter in PowerShell. The checkout may already have a matching environment.
 
 ```powershell
 git --version
 py --list-paths
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e '.[dev,training]'
+$pinnedPython = 'C:\path\to\Python-3.12.14\python.exe'
+& $pinnedPython --version
+& $pinnedPython -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e '.[backend-test,advanced]'
 .\.venv\Scripts\python.exe -c "import logintel; print(logintel.__version__)"
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m ruff check .
 git status --short --untracked-files=all
 ```
 
-The current package version is `0.1.0`. The `dev` extra installs pytest and Ruff. The `features` extra pins NumPy 2.2.6 and SciPy 1.15.3. The `training` extra pins scikit-learn 1.7.2, Joblib 1.5.2, and threadpoolctl 3.6.0. The `advanced` extra includes training and XGBoost 3.1.3. Use `pip install -e .` for a lightweight ingestion and splitting installation. You can set `LOGINTEL_DATA_DIR` in the shell to change the CLI's storage location. See [.env.example](.env.example).
-
-Task 2.3A used a Python 3.12.14 virtual environment backed by the Codex-bundled interpreter. Before final delivery, establish a standalone Python installation, rebuild the environment from it, and rerun the verification commands.
+For lightweight ingestion and splitting, use Python 3.11 or newer and `python -m pip install -e .`. The complete test installation adds the API test stack, pytest, Ruff and the pinned training dependencies. Configure `LOGINTEL_DATA_DIR` with the external data location. See the verified Windows package versions in the [backend guide](docs/backend.md) and the [.env.example](.env.example).
 
 ## Acquire and verify HDFS v1
 
@@ -125,6 +125,8 @@ npm.cmd run dev
 Open [http://localhost:5173](http://localhost:5173) for HDFS upload, saved analyses, block investigation, indexed log previews, benchmark evaluation, model metadata, and structured prediction. See [frontend setup and verification](docs/frontend.md).
 
 Choose **EvidenceCore**, then open a completed upload and a block session. Select a trust policy and budget and generate a witness. A certified result includes the original decision, a deployed-score interval, independently replayed record evidence, and measured retrieval costs. See the [scope and reproduction guide](docs/evidencecore.md).
+
+Task 7.3 uses numerical evaluator `canonical-single-csr/2`. It verifies the executing sigmoid provider and the React client checks certified summaries against the current session and request. The frozen P1 experiment used evaluator `/1` and its prespecified acquisition-cost hypothesis failed. See the [private remediation and historical reproduction notes](docs/audits/final_remediation.md).
 
 ## Architecture
 

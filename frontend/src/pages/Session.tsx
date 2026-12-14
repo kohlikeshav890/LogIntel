@@ -105,8 +105,7 @@ function SessionOverview({ session }: { session: SessionDetail }) {
       </section>
       <SessionCoverage session={session} />
     </div>
-    <EvidenceCorePanel key={session.analysis_id + '/' + session.session_id} analysis={session.analysis_id}
-      block={session.session_id} />
+    <EvidenceCorePanel key={session.analysis_id + '/' + session.session_id} session={session} />
     <section className="panel">
       <div className="panel-heading"><div><h2>Severity frequencies</h2><p>Severity counts across eligible events</p></div></div>
       <div className="inspect-body"><FrequencyList label="Severity frequency chart"

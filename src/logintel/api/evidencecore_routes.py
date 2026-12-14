@@ -6,7 +6,6 @@ from typing import Annotated
 
 from anyio import WouldBlock
 from fastapi import APIRouter, Depends, Request, Response
-from starlette.concurrency import run_in_threadpool
 
 from logintel.api.analysis_routes import get_analysis_store
 from logintel.api.analysis_schemas import AnalysisID
@@ -98,7 +97,7 @@ def _signed_summary(values: dict | None, service: ModelService) -> SignedContrib
     if values is None:
         return None
     vocab = service.bundle.schema.vocabulary
-    terms = values["terms"]
+    terms = [(count, float.fromhex(delta)) for count, delta in values["terms"]]
 
     def term(column: int) -> Contribution:
         template = vocab.templates[column] if column < vocab.unknown_index else None
@@ -114,7 +113,12 @@ def _signed_summary(values: dict | None, service: ModelService) -> SignedContrib
     return SignedContributions(
         positive=[term(col) for col in positive[:CONTRIBUTION_LIMIT]],
         negative=[term(col) for col in negative[:CONTRIBUTION_LIMIT]],
-        unknown=term(vocab.unknown_index), **{key: value for key, value in values.items() if key != "terms"},
+        unknown=term(vocab.unknown_index),
+        intercept=float.fromhex(values["intercept"]),
+        reconstructed_logit=float.fromhex(values["reconstructed_logit"]),
+        deployed_logit=float.fromhex(values["deployed_logit"]),
+        absolute_logit_difference=float.fromhex(values["absolute_logit_difference"]),
+        exact_logit_parity=values["exact_logit_parity"],
     )
 
 
@@ -182,6 +186,6 @@ async def evidencecore(
     except WouldBlock as error:
         raise ApiError(429, "evidencecore_busy", "An EvidenceCore investigation is already active") from error
     try:
-        return await run_in_threadpool(investigate, store, service, analysis_id, session_id, options)
+        return await state.storage_workers.run(investigate, store, service, analysis_id, session_id, options)
     finally:
         slot.release()

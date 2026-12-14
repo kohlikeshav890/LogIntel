@@ -34,7 +34,7 @@ class EvidenceCoreRequest(BaseModel):
 
 
 class NumericProfile(BaseModel):
-    evaluator: Literal["canonical-single-csr/1"]
+    evaluator: Literal["canonical-single-csr/2"]
     runtime_id: BundleID
     arithmetic: Literal["f32-transform/f64-scorer"]
     rounding: Literal["nearest-even"]

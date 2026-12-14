@@ -117,6 +117,8 @@ The oracle returned exact optima on 65 sessions and logged 191 size shortfalls. 
 
 ## Private artifacts and future commands
 
+These measurements and gate decisions belong to the historical implementation. The first-process pass contained 3,584 requests per policy, of which 224 per policy carry the first-analysis-access flag. Gate 2 used one pooled B1 eligible-only fixture suite with 13 trusted-local cases and one strict case. Incidental-record counts describe access at acquisition time and can overlap the final selection. For exact historical source and runtime instructions, see the [Task 7.3 remediation](audits/final_remediation.md#historical-reproduction).
+
 The normative scope and receipts remain under `evidencecore-7.1b-results/`. The P1 checkpoint at `checkpoint-50176-21412506/` includes the machine-readable report, the full request inventory, and checksums. The read-only receipt audit generated a P1-only SQLite archive and verified its ordered row payload against the working database. The working database was preserved in place with all 50,176 P1 receipts and the 204 early P2 receipts.
 
 | P1 artifact | SHA-256 |
@@ -128,7 +130,7 @@ The normative scope and receipts remain under `evidencecore-7.1b-results/`. The 
 
 The P1-only archive occupies 260,120,576 bytes. The working database at stop occupied 266,952,704 bytes. `p1-completeness-audit.json` records the archive's ordered payload checksum and the receipt consistency totals. The first-wave report is retained separately under `checkpoint-6272-736bc18a/`.
 
-Run future commands from the repository root only when the respective pending stage is authorized. The commands below preserve frozen order and skip already committed request IDs.
+Run future commands from the pinned historical checkout with the pinned historical interpreter only when the respective pending stage is authorized. The commands below assume that interpreter is at `.\.venv\Scripts\python.exe`. Substitute its absolute path when reusing the original environment as documented in the remediation. The runner preserves frozen order and skips already committed request IDs.
 
 ### P2 standalone resume
 

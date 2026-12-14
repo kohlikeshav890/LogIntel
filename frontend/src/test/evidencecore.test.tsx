@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { CertifiedInvestigation, EvidenceCoreResponse, EvidenceFailure } from '../api/evidenceCoreTypes'
+import type { CertifiedInvestigation, EvidenceFailure } from '../api/evidenceCoreTypes'
 import { apiFailure, id, json, model } from './fixtures'
 import { detail, evidence, session, templateId } from './investigationFixtures'
 import { mount } from './render'
@@ -14,17 +14,22 @@ const work = { logical_bytes: 142, read_calls: 1, hash_bytes: 0, hash_calls: 0, 
 const receipt = { generation: work, replay: work, combined_logical_bytes: 284, planning_ns: 360_000,
   end_to_end_ns: 60_000_000, fallback_reason: null }
 const common = { analysis_id: id, session_id: block, trust: 'trusted-local', budget: 'standard', execution: receipt } as const
+const threshold = 0.9978576646369541
+const thresholdHex = '0x1.fee733275b788p-1'
+const score = 0.9997726026663402
+const scoreHex = '0x1.ffe231cfc7081p-1'
+const stored = { ...detail, score, eligible_event_count: 5, model: { ...detail.model, threshold } }
+const record = { line: 7, offset: 40, length: 70, raw_sha256: 'b'.repeat(64), template_id: templateId, column: 2 }
 
 const verified: CertifiedInvestigation = {
   ...common, status: 'certified', witness_id: witness,
   binding: { source_sha256: detail.source_sha256, source_bytes: detail.source_bytes,
     bundle_id: model.bundle_id, feature_schema_id: model.feature_schema_id,
-    numeric_profile: { evaluator: 'canonical-single-csr/1', runtime_id: 'a'.repeat(64), arithmetic: 'f32-transform/f64-scorer',
+    numeric_profile: { evaluator: 'canonical-single-csr/2', runtime_id: 'a'.repeat(64), arithmetic: 'f32-transform/f64-scorer',
       rounding: 'nearest-even' } },
-  prediction: { score: 0.9997726026663402, score_hex: '0x1.ffe231cfc7081p-1', threshold: 0.9978576646369541,
-    threshold_hex: '0x1.fee733275b788p-1', label: 'anomalous', exact_parity: true },
+  prediction: { score, score_hex: scoreHex, threshold, threshold_hex: thresholdHex, label: 'anomalous', exact_parity: true },
   evidence: { mode: 'partial', eligible_records: 5, selected_records: 2, omitted_records: 3, selected_bytes: 140,
-    references: [{ line: 7, offset: 100, length: 70, raw_sha256: 'b'.repeat(64), template_id: templateId, column: 2 }],
+    references: [record, { ...record, line: 8, offset: 110 }],
     references_truncated: false },
   proof: { logit_reference_hex: ['0x1.0000000000000p+3', '0x1.0000000000000p+4'], logit_method: 'exact-products-outward-f64',
     score_interval: [0.9997726026663402, 1], score_interval_hex: ['0x1.ffe231cfc7081p-1', '0x1.0000000000000p+0'],
@@ -39,10 +44,10 @@ const verified: CertifiedInvestigation = {
   },
 }
 
-function service(outcome: EvidenceCoreResponse) {
+function service(outcome: unknown, sessionDetail = stored) {
   return (url: URL) => {
     if (url.pathname.endsWith('/evidencecore')) return json(outcome)
-    if (url.pathname.endsWith('/sessions/' + block)) return json(detail)
+    if (url.pathname.endsWith('/sessions/' + block)) return json(sessionDetail)
   }
 }
 
@@ -56,7 +61,7 @@ describe('EvidenceCore session panel', () => {
         seen.push(init ?? {})
         return waiting
       }
-      if (url.pathname.endsWith('/sessions/' + block)) return json(detail)
+      if (url.pathname.endsWith('/sessions/' + block)) return json(stored)
       if (url.pathname.endsWith('/logs')) {
         expect(url.searchParams.get('record_id')).toBe('7')
         return json(evidence)
@@ -102,11 +107,14 @@ describe('EvidenceCore session panel', () => {
   })
 
   it('shows a normal index-only witness explicitly with zero records', async () => {
+    const normalScore = 0.5
+    const normalHex = '0x1.0000000000000p-1'
     const { user } = mount(path, service({ ...verified,
-      prediction: { ...verified.prediction, label: 'normal', score: 0.05 },
+      prediction: { ...verified.prediction, label: 'normal', score: normalScore, score_hex: normalHex },
       evidence: { ...verified.evidence, mode: 'index_only', selected_records: 0, omitted_records: 5, selected_bytes: 0,
         references: [] },
-    }))
+      proof: { ...verified.proof, score_interval: [0, normalScore], score_interval_hex: ['0x0.0p+0', normalHex] },
+    }, { ...stored, score: normalScore, label: 'normal' }))
     await user.click(await screen.findByRole('button', { name: button }))
     const result = await screen.findByRole('region', { name: 'Verified witness' })
     expect(within(result).getByText('Normal', { exact: true })).toBeVisible()
@@ -117,15 +125,18 @@ describe('EvidenceCore session panel', () => {
 
   it('presents full fallback and real totals when reference display is truncated', async () => {
     const { user } = mount(path, service({ ...verified,
+      binding: { ...verified.binding, source_bytes: 7000 },
       execution: { ...receipt, fallback_reason: 'The session exceeded the adaptive planning posting limit.' },
       evidence: { ...verified.evidence, mode: 'full', eligible_records: 100, selected_records: 100, omitted_records: 0,
+        selected_bytes: 7000, references: Array.from({ length: 24 }, (_, i) => ({ ...record, line: i + 1, offset: i * 70 })),
         references_truncated: true },
-      proof: { ...verified.proof, method: 'singleton', completions: 1, score_interval: [1, 1] },
-    }))
+      proof: { ...verified.proof, method: 'singleton', completions: 1, score_interval: [score, score],
+        score_interval_hex: [scoreHex, scoreHex] },
+    }, { ...stored, eligible_event_count: 100, source_bytes: 7000 }))
     await user.click(await screen.findByRole('button', { name: button }))
     expect(await screen.findByText(/All eligible records were retrieved/)).toBeVisible()
     expect(screen.getByText(/Full fallback attempted/)).toBeVisible()
-    expect(screen.getByText(/Showing the first 1 of 100 selected records/)).toBeVisible()
+    expect(screen.getByText(/Showing the first 24 of 100 selected records/)).toBeVisible()
     expect(screen.getByText('Full singleton')).toBeVisible()
   })
 
@@ -151,8 +162,8 @@ describe('EvidenceCore session panel', () => {
         calls += 1
         return calls === 1 ? delayed : apiFailure('evidencecore_busy', 429)
       }
-      if (url.pathname.endsWith('/sessions/' + block)) return json(detail)
-      if (url.pathname.endsWith('/sessions/' + other)) return json({ ...detail, session_id: other, label: 'normal' })
+      if (url.pathname.endsWith('/sessions/' + block)) return json(stored)
+      if (url.pathname.endsWith('/sessions/' + other)) return json({ ...stored, session_id: other, label: 'normal' })
     })
     await user.click(await screen.findByRole('button', { name: button }))
     expect(await screen.findByText('Investigating evidence and replaying any proof…')).toBeVisible()
@@ -163,5 +174,51 @@ describe('EvidenceCore session panel', () => {
     await user.click(await screen.findByRole('button', { name: button }))
     expect(await screen.findByRole('heading', { name: 'Investigation request failed' })).toBeVisible()
     expect(calls).toBe(2)
+  })
+
+  it.each([
+    ['the original contradictory normal fixture', {
+      prediction: { ...verified.prediction, label: 'normal', score: 0.05 },
+      evidence: { ...verified.evidence, mode: 'index_only', selected_records: 0, omitted_records: 5,
+        selected_bytes: 0, references: [] },
+    }, { ...stored, score: 0.05, label: 'normal' as const }],
+    ['normal equality', {
+      prediction: { ...verified.prediction, label: 'normal', score: 0.5, score_hex: '0x1.0000000000000p-1' },
+      proof: { ...verified.proof, score_interval: [0.5, threshold], score_interval_hex: ['0x1.0000000000000p-1', thresholdHex] },
+    }, { ...stored, score: 0.5, label: 'normal' as const }],
+    ['anomaly one ULP below threshold', {
+      proof: { ...verified.proof, score_interval: [threshold - Number.EPSILON / 2, 1],
+        score_interval_hex: ['0x1.fee733275b787p-1', '0x1.0000000000000p+0'] },
+    }, stored],
+    ['inverted interval', { proof: { ...verified.proof, score_interval: [1, score],
+      score_interval_hex: ['0x1.0000000000000p+0', scoreHex] } }, stored],
+    ['missing replay flag', { proof: { ...verified.proof, independent_replay: undefined } }, stored],
+    ['missing replay receipt', { execution: { ...receipt, replay: null } }, stored],
+    ['contradictory counts', { evidence: { ...verified.evidence, omitted_records: 4 } }, stored],
+    ['missing reference', { evidence: { ...verified.evidence, references: [record] } }, stored],
+    ['stale session identity', { session_id: 'blk_827' }, stored],
+    ['different model identity', { binding: { ...verified.binding, bundle_id: '9'.repeat(64) } }, stored],
+    ['different source', { binding: { ...verified.binding, source_sha256: '9'.repeat(64) } }, stored],
+    ['wrong request policy', { trust: 'whole-source-hash' }, stored],
+  ])('rejects %s and allows a manual retry', async (_name, patch, sessionDetail) => {
+    const { user } = mount(path, service({ ...verified, ...patch }, sessionDetail))
+    const action = await screen.findByRole('button', { name: button })
+    await user.click(action)
+    expect(await screen.findByRole('heading', { name: 'Invalid EvidenceCore response' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Verified witness' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Numerical proof' })).toBeNull()
+    expect(action).toBeEnabled()
+  })
+
+  it('accepts anomalous threshold equality and clears the certificate when options change', async () => {
+    const { user } = mount(path, service({ ...verified,
+      proof: { ...verified.proof, score_interval: [threshold, 1], score_interval_hex: [thresholdHex, '0x1.0000000000000p+0'] },
+    }))
+    await user.click(await screen.findByRole('button', { name: button }))
+    expect(await screen.findByRole('region', { name: 'Verified witness' })).toBeVisible()
+    await user.selectOptions(screen.getByLabelText('Investigation budget'), 'budgeted')
+    expect(screen.queryByRole('region', { name: 'Verified witness' })).toBeNull()
+    await user.selectOptions(screen.getByLabelText('Investigation budget'), 'standard')
+    expect(screen.queryByRole('region', { name: 'Verified witness' })).toBeNull()
   })
 })

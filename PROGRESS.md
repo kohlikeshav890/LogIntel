@@ -353,3 +353,16 @@ Ran `.\.venv\Scripts\python.exe -m pytest --tb=short` once with 311 passed in 23
 No audit execution blockers. Final sign-off requires coverage of the executing sigmoid provider and consistent UI verification of certified summaries. The audit also records witness round-trip, worker cancellation, warning reconciliation and reporting issues. No fixes, model changes or benchmark executions were made.
 
 **Next gate · Address the required corrections in audit section 15 and verify the local MVP separately. P2 and P3 remain stopped.**
+
+## 14 December 2026 · Task 7.3 complete · EvidenceCore release correctness
+
+Reproduced the missing executing sigmoid provider and contradictory frontend certificate before changing the implementation. Evaluator `canonical-single-csr/2` fingerprints the compiled provider and Logistic Regression dispatch code. The React client checks the response against the session and submitted options, then presents an invalid-response error if those facts conflict. Corrected attribution serialization, cancelled worker lifetime and warning reconciliation. Clarified historical integrity coverage, incidental lines, first accesses, setup and index work. All ten findings have a disposition in the [remediation report](docs/audits/final_remediation.md).
+
+- Ran `.\.venv\Scripts\python.exe -m pytest --tb=short` with **320 passed** in 233.97 s. The same interpreter passed `-m ruff check .` and `-m pip check`.
+- From `frontend/`, `npm.cmd test` passed **47** tests in four files in 35.30 s. `npm.cmd run typecheck`, `npm.cmd run lint` and `npm.cmd run build` passed. Vite built 2,399 modules in 4.09 s.
+- Ran the existing `tests/evidencecore_smoke.py` with the primary bundle and isolated development inputs. The first invocation resolved the sandbox's redirected local-data path. Using the configured absolute data root resolved it. A separate FastAPI TestClient smoke used `tests/evidencecore_web_fixtures.py`, confirmed multipart upload, both partial labels, strict index-only, full fallback, budget and integrity failures, exact stored scores and threshold, current attributed replay and old-profile refusal. The TypeScript client accepted the real summaries and rejected a contradictory variant.
+- Ran historical `load_scope` in a byte-matched export of the 83 implementation, protocol and staged runner files. The original manifest, workload, bundle and runtime verified. The checkpoint report, inventory and P1-only receipt archive hashes matched. `git diff --check` and new-file whitespace checks passed, and `git check-ignore -v` matched eight representative local paths.
+
+The original nine passes and five failures stand. The acquisition-cost hypothesis failed. P2 remains stopped with 204 committed receipts and P3 remains unopened. The implementation gate has no unresolved audit blocker. The verification used the existing pinned environment, in-process HTTP and frontend DOM tests.
+
+**Next gate · Independently verify Task 7.3 remediation, then conduct the final master-prompt project review.**

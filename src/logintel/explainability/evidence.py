@@ -11,7 +11,7 @@ from itertools import pairwise
 from time import perf_counter_ns
 from typing import BinaryIO
 
-from logintel.api.analysis_pipeline import INDEX_VERSION
+from logintel.api.analysis_pipeline import INDEX_VERSION, session_warnings
 from logintel.api.evidence import SPAN_COLUMNS, SPAN_JOINS, EvidenceIndex
 from logintel.features.extraction import FeatureInput, extract_row
 from logintel.features.schema import SHA256
@@ -371,12 +371,17 @@ def reconcile(index: EvidenceIndex, bundle: ModelBundle, block: str, lines: int,
     if aggregate is None:
         if metadata != (0, 0, 0, {}, None, None, None, None) or row["label"] is not None or row["anomaly_score"] is not None:
             raise ValueError("Empty session has nonempty predictive metadata")
+        if sorted(warnings) != sorted(session_warnings(multi_block_events=multi, eligible_events=0, unknown_events=0)):
+            raise ValueError("Stored session warnings differ from indexed postings")
         raise EvidenceError("unscorable", "Session has no eligible events")
     feature = extract_row(FeatureInput.from_aggregate(aggregate), bundle.schema)
     if metadata != (aggregate.event_count, len(aggregate.template_counts), feature.unknown_events,
                     dict(aggregate.severity_counts), aggregate.first_line, aggregate.last_line,
                     aggregate.first_timestamp.isoformat(), aggregate.last_timestamp.isoformat()):
         raise ValueError("Eligible session metadata differs from indexed postings")
+    if sorted(warnings) != sorted(session_warnings(multi_block_events=multi, eligible_events=aggregate.event_count,
+                                                   unknown_events=feature.unknown_events)):
+        raise ValueError("Stored session warnings differ from indexed postings")
     score, label = row["anomaly_score"], row["label"]
     if score is None or not 0.0 <= score <= 1.0 or label not in ("normal", "anomalous"):
         raise ValueError("Missing or invalid stored prediction")

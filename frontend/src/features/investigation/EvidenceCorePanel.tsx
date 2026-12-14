@@ -2,9 +2,10 @@ import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { Boxes } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { api } from '../../api/client'
-import type { CertifiedInvestigation, Contribution, EvidenceBudget, EvidenceCoreResponse,
+import { api, ApiError, matchesCertificate } from '../../api/client'
+import type { CertifiedInvestigation, Contribution, EvidenceBudget, EvidenceCoreOptions, EvidenceCoreResponse,
   EvidenceFailure, EvidenceTrust, SignedContributions, WorkReceipt } from '../../api/evidenceCoreTypes'
+import type { SessionDetail } from '../../api/investigationTypes'
 import { ExactValue, Field, PredictionPill } from '../../components/Inspection'
 import { ErrorState, formatCount, LoadState, Pill } from '../../components/ui'
 import { evidencePath } from './shared'
@@ -162,17 +163,20 @@ function Witness({ result }: { result: CertifiedInvestigation }) {
   </>
 }
 
-export function EvidenceCorePanel({ analysis, block }: { analysis: string; block: string }) {
+export function EvidenceCorePanel({ session }: { session: SessionDetail }) {
   const [trust, setTrust] = useState<EvidenceTrust>('trusted-local')
   const [budget, setBudget] = useState<EvidenceBudget>('standard')
   const locking = useRef(false)
   const active = useIsMutating({ mutationKey })
   const investigation = useMutation({
-    mutationKey, mutationFn: () => api.evidenceCore(analysis, block, { trust, budget }),
+    mutationKey, mutationFn: (options: EvidenceCoreOptions) => api.evidenceCore(session, options),
     retry: false, networkMode: 'always', onSettled: () => { locking.current = false },
   })
   const result = investigation.data
-  const matching = result && result.analysis_id === analysis && result.session_id === block
+  const current = result && result.trust === trust && result.budget === budget
+  const inconsistent = current && result.status === 'certified' && !matchesCertificate(result, session)
+  const error = inconsistent ? new ApiError('invalid_evidencecore_response', 200) : investigation.error
+  const invalid = error instanceof ApiError && error.code === 'invalid_evidencecore_response'
   return <section id="evidencecore" className="panel ec-panel" aria-labelledby="evidencecore-title">
     <div className="panel-heading">
       <span className="icon-box"><Boxes size={19} aria-hidden="true" /></span>
@@ -184,17 +188,23 @@ export function EvidenceCorePanel({ analysis, block }: { analysis: string; block
         event.preventDefault()
         if (locking.current || active) return
         locking.current = true
-        investigation.mutate()
+        investigation.mutate({ trust, budget })
       }}>
         <label className="form-label"><span>Integrity policy</span>
           <select value={trust} disabled={investigation.isPending}
-            onChange={(event) => setTrust(event.target.value as EvidenceTrust)}>
+            onChange={(event) => {
+              setTrust(event.target.value as EvidenceTrust)
+              investigation.reset()
+            }}>
             <option value="trusted-local">Trusted local</option>
             <option value="whole-source-hash">Whole-source hash</option>
           </select></label>
         <label className="form-label"><span>Investigation budget</span>
           <select value={budget} disabled={investigation.isPending}
-            onChange={(event) => setBudget(event.target.value as EvidenceBudget)}>
+            onChange={(event) => {
+              setBudget(event.target.value as EvidenceBudget)
+              investigation.reset()
+            }}>
             <option value="standard">Standard research budget</option>
             <option value="budgeted">Budgeted · 8 KiB / 8 calls / 16 records</option>
           </select></label>
@@ -204,8 +214,8 @@ export function EvidenceCorePanel({ analysis, block }: { analysis: string; block
       </form>
       {investigation.isPending ? <LoadState label="Investigating evidence and replaying any proof…" />
         : active > 0 && <p role="status">Another EvidenceCore investigation is running.</p>}
-      {investigation.isError && <ErrorState title="Investigation request failed" detail={investigation.error.message} />}
-      {matching && <div className="ec-result" aria-live="polite">
+      {error && <ErrorState title={invalid ? 'Invalid EvidenceCore response' : 'Investigation request failed'} detail={error.message} />}
+      {current && !inconsistent && <div className="ec-result" aria-live="polite">
         <p className="ec-config">{trustLabel[result.trust]} · {result.budget === 'budgeted' ? 'Budgeted' : 'Standard'} investigation</p>
         {result.status === 'certified' ? <Witness result={result} /> : <>
           <ErrorState title={failures[result.status]} detail={result.message} />

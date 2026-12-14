@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from time import perf_counter
 
-from anyio import CapacityLimiter
+from anyio import CancelScope, CapacityLimiter
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
@@ -19,6 +19,7 @@ from logintel.api.investigation_routes import router as investigation_router
 from logintel.api.prediction import router as prediction_router
 from logintel.api.routes import router
 from logintel.api.service import ModelService
+from logintel.api.storage_workers import StorageWorkers
 
 logger = logging.getLogger("uvicorn.error.logintel")
 
@@ -51,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.analysis_store = store
         app.state.analysis_slots = CapacityLimiter(settings.max_concurrent_analyses)
         app.state.evidencecore_slot = CapacityLimiter(1)
+        app.state.storage_workers = StorageWorkers()
         logger.info("Ready in %s with verified bundle %s and analysis storage (%.3f s)", settings.environment,
                     settings.expected_bundle_id, perf_counter() - started)
         try:
@@ -58,7 +60,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             app.state.model_service = None
             app.state.analysis_store = None
-            await run_in_threadpool(store.close)
+            with CancelScope(shield=True):
+                try:
+                    await app.state.storage_workers.close()
+                finally:
+                    await run_in_threadpool(store.close)
             logger.info("Released the verified model service and analysis storage")
 
     app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan, debug=False)

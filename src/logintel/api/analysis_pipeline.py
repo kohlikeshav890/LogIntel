@@ -163,6 +163,17 @@ def _index_source(connection: sqlite3.Connection, source: Path, sha256: str, siz
     return coverage, blocks, association_count
 
 
+def session_warnings(*, multi_block_events: int, eligible_events: int, unknown_events: int) -> list[str]:
+    warnings = ["uncertain_completeness"]
+    if multi_block_events:
+        warnings.append("multi_block_evidence_excluded")
+    if not eligible_events:
+        warnings.append("no_eligible_events")
+    if unknown_events:
+        warnings.append("unknown_templates")
+    return warnings
+
+
 def _score_sessions(connection: sqlite3.Connection, blocks: dict[str, ObservedBlock], bundle: ModelBundle):
     anomalous = scored = unknown_events = unknown_sessions = eligible_events = 0
     scoring_seconds = 0.0
@@ -182,12 +193,7 @@ def _score_sessions(connection: sqlite3.Connection, blocks: dict[str, ObservedBl
             first_line = last_line = first_eligible = last_eligible = None
             event_count = distinct = unknown = 0
             severity = {}
-            warnings = ["uncertain_completeness"]
-            if observed.multi_block_events:
-                warnings.append("multi_block_evidence_excluded")
-            if aggregate is None:
-                warnings.append("no_eligible_events")
-            else:
+            if aggregate is not None:
                 prediction = predictions[key]
                 score = prediction.anomaly_score
                 label = "anomalous" if prediction.is_anomaly else "normal"
@@ -200,10 +206,11 @@ def _score_sessions(connection: sqlite3.Connection, blocks: dict[str, ObservedBl
                 severity = aggregate.severity_counts
                 unknown = sum(count for template, count in aggregate.template_counts.items() if template not in vocabulary)
                 if unknown:
-                    warnings.append("unknown_templates")
                     unknown_sessions += 1
                     unknown_events += unknown
                 template_counts.extend((key, template, count) for template, count in aggregate.template_counts.items())
+            warnings = session_warnings(multi_block_events=observed.multi_block_events, eligible_events=event_count,
+                                        unknown_events=unknown)
             summaries.append((key, observed.first.isoformat(), observed.last.isoformat(),
                               first_line, last_line, first_eligible, last_eligible, event_count, distinct,
                               json.dumps(severity, sort_keys=True), unknown, score, label,

@@ -6,7 +6,6 @@ from typing import Annotated
 from anyio import WouldBlock
 from fastapi import APIRouter, Depends, Query, Request, Response
 from python_multipart.multipart import parse_options_header
-from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect
@@ -104,7 +103,7 @@ async def upload_analysis(
     except WouldBlock as error:
         raise ApiError(429, "analysis_busy", "All analysis slots are busy") from error
     try:
-        await run_in_threadpool(store.check_disk_space)
+        await state.storage_workers.run(store.check_disk_space)
         parser = LogMultipartParser(request.headers, _bounded_body(request, limit), max_files=1, max_fields=0)
         try:
             form = await parser.parse()
@@ -116,7 +115,7 @@ async def upload_analysis(
                 raise ApiError(400, "malformed_upload", "Expected one complete multipart file field named file")
             if file.size is not None and file.size > store.settings.max_upload_bytes:
                 raise ApiError(413, "file_too_large", "The uploaded file exceeds the byte limit")
-            analysis_id = await run_in_threadpool(store.run, file.file, file.filename or "", service)
+            analysis_id = await state.storage_workers.run(store.run, file.file, file.filename or "", service)
         finally:
             await form.close()
     finally:
