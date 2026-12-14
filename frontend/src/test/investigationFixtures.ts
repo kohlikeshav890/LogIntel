@@ -12,7 +12,7 @@ export const unscorable: SessionSummary = { ...session, session_id: 'blk_99', sc
 export const templateId = 'd'.repeat(64)
 const template = { template_id: templateId, component: 'dfs.Smoke', normalized_template: 'Received <BLOCK>', description_truncated: false }
 export const detail: SessionDetail = {
-  ...session, source_sha256: bundle, source_bytes: 212, parser_version: model.parser_version,
+  ...session, source_sha256: bundle, source_bytes: 180, parser_version: model.parser_version,
   normalization_version: model.normalization_version, model: completed.model, observed_duration_seconds: 4,
   first_eligible_timestamp: session.first_observed_timestamp, last_eligible_timestamp: session.last_observed_timestamp,
   severity_counts: { INFO: 3, WARN: 1 }, templates: [{ ...template, event_count: 1, known: false }], next_template_cursor: 'template-next',

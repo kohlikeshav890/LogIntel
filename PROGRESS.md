@@ -366,3 +366,26 @@ Reproduced the missing executing sigmoid provider and contradictory frontend cer
 The original nine passes and five failures stand. The acquisition-cost hypothesis failed. P2 remains stopped with 204 committed receipts and P3 remains unopened. The implementation gate has no unresolved audit blocker. The verification used the existing pinned environment, in-process HTTP and frontend DOM tests.
 
 **Next gate · Independently verify Task 7.3 remediation, then conduct the final master-prompt project review.**
+
+## 15 December 2026 · Task 7.4 complete · Independent release verification
+
+The [private verification report](docs/audits/final_release_verification.md) records **FAIL — required corrections remain** for `1b5c91f`. Six findings verified fixed within scope and three mitigations were sufficient. **H2 remains open.** Chrome rejected the original contradictory normal result but certified injected impossible replay, hash, count, reference and byte totals. Substituting an analysis summary also let a valid certificate for another analysis appear under the requested URL. The unmodified backend responses were consistent.
+
+- Exported HEAD outside the checkout, created a new CPython 3.12.14 venv and ran `python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: -e '.[backend-test,advanced]'` and `npm.cmd ci --no-audit --no-fund`. Approved retries resolved the initial sandbox install and loopback failures. The four-file bundle served the documented endpoints without training data or feature matrices.
+- Ran `python tests/evidencecore_web_fixtures.py <private-root>`, `python -m logintel.api` and the local Vite CLI on loopback. Chrome 159 uploaded synthetic data, opened both partials, strict index-only and full fallback, and showed budget and integrity failures. Separate Python processes regenerated and verified all four attributed witnesses against the browser IDs under /2. A genuine synthetic /1 witness verified historically and was refused by /2. Repeated cancellation and lost-warning probes passed.
+- In the export, `python -m pytest --tb=short` ran once with 319 passed and one Git provenance failure in 146.74 s. With checkout source and the fresh interpreter, `python -B -m pytest --tb=short tests/unit/test_final_plan.py::test_final_evaluation_reuses_frozen_candidates_without_refit` passed in 16.05 s. `npm.cmd test` ran once with 46 passed and one 5 s timeout in 44.14 s. `npm.cmd test -- src/test/investigation.test.tsx -t "picks a saved analysis"` passed in isolation with the same timeout.
+- `python -m ruff check .`, `python -m pip check`, `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run build`, `git diff --check` and new-report whitespace checks passed. Vite built 2,399 modules in 4.93 s.
+- Historical `load_scope` at `9b5ac36` and the three P1-only checkpoint hashes matched. Read-only summaries confirmed 50,176 requests and 46,592 valid independent audits. The historical /1 gates remain nine passes and five failures per policy. The acquisition-cost hypothesis failed and the latency observation remains exploratory. No P1 rerun, P2 outcome inspection, P3 execution, retraining or application changes.
+
+**Next task · Final master-prompt project review. H2 blocks release sign-off. P2 stays paused at 204 receipts and P3 stays unopened.**
+
+## 15 December 2026 · Task 7.5 complete · H2 implementation checks passed
+
+Reproduced the zero-row replay and cross-analysis summary substitution in Chrome before editing. Bound investigation requests to the original route, checked session and analysis provenance, and reconciled proof, reference and phase accounting before displaying a certificate. The [private remediation report](docs/audits/h2_final_remediation.md) records the implementation, before-and-after evidence and limitations. Independent acceptance remains pending.
+
+- Ran `python tests/evidencecore_web_fixtures.py <private-web-root>`, `python -m logintel.api` and the checkout Vite CLI on loopback. Chrome 159 rejected both original substitutions, with zero dependent requests for the wrong summary. Manual recovery, both genuine partials, both index-only policies, full fallback, typed failures, selected-record navigation, analysis navigation and option resets passed. Captures are private under `v75/screens/` outside the repository.
+- Ran `.\.venv\Scripts\python.exe -m pytest --tb=short` from the checkout. All 320 passed in 141.46 s, including the provenance case that required Git metadata. The same interpreter passed `-m ruff check .` and `-m pip check`.
+- In `frontend/`, `npm.cmd test -- --reporter=verbose` passed 78 tests in 24.52 s and then all 81 in 20.89 s after three further boundary tests. The prior timeout did not recur at the original 5 s limit (1,817 and 2,058 ms). Its cause remains uncertain. `npm.cmd run typecheck`, `npm.cmd run lint` and `npm.cmd run build` passed. Vite built 2,399 modules in 1.21 s.
+- `git diff --check`, new-report whitespace and eight `git check-ignore -v` probes passed. The model copy, manifest identity and P1 checkpoint hashes matched. No numerical, retrieval or historical result changes. The acquisition-cost hypothesis remains failed. P2 stays paused at 204 receipts and P3 unopened.
+
+**Next gate · Focused independent H2 recheck before final project acceptance.**

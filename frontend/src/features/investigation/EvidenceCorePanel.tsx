@@ -2,10 +2,9 @@ import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { Boxes } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError, matchesCertificate } from '../../api/client'
+import { api, ApiError, matchesInvestigation, type EvidenceContext } from '../../api/client'
 import type { CertifiedInvestigation, Contribution, EvidenceBudget, EvidenceCoreOptions, EvidenceCoreResponse,
   EvidenceFailure, EvidenceTrust, SignedContributions, WorkReceipt } from '../../api/evidenceCoreTypes'
-import type { SessionDetail } from '../../api/investigationTypes'
 import { ExactValue, Field, PredictionPill } from '../../components/Inspection'
 import { ErrorState, formatCount, LoadState, Pill } from '../../components/ui'
 import { evidencePath } from './shared'
@@ -163,18 +162,17 @@ function Witness({ result }: { result: CertifiedInvestigation }) {
   </>
 }
 
-export function EvidenceCorePanel({ session }: { session: SessionDetail }) {
+export function EvidenceCorePanel(context: EvidenceContext) {
   const [trust, setTrust] = useState<EvidenceTrust>('trusted-local')
   const [budget, setBudget] = useState<EvidenceBudget>('standard')
   const locking = useRef(false)
   const active = useIsMutating({ mutationKey })
   const investigation = useMutation({
-    mutationKey, mutationFn: (options: EvidenceCoreOptions) => api.evidenceCore(session, options),
+    mutationKey, mutationFn: (options: EvidenceCoreOptions) => api.evidenceCore(context, options),
     retry: false, networkMode: 'always', onSettled: () => { locking.current = false },
   })
   const result = investigation.data
-  const current = result && result.trust === trust && result.budget === budget
-  const inconsistent = current && result.status === 'certified' && !matchesCertificate(result, session)
+  const inconsistent = result && !matchesInvestigation(result, context, { trust, budget })
   const error = inconsistent ? new ApiError('invalid_evidencecore_response', 200) : investigation.error
   const invalid = error instanceof ApiError && error.code === 'invalid_evidencecore_response'
   return <section id="evidencecore" className="panel ec-panel" aria-labelledby="evidencecore-title">
@@ -215,7 +213,7 @@ export function EvidenceCorePanel({ session }: { session: SessionDetail }) {
       {investigation.isPending ? <LoadState label="Investigating evidence and replaying any proof…" />
         : active > 0 && <p role="status">Another EvidenceCore investigation is running.</p>}
       {error && <ErrorState title={invalid ? 'Invalid EvidenceCore response' : 'Investigation request failed'} detail={error.message} />}
-      {current && !inconsistent && <div className="ec-result" aria-live="polite">
+      {result && !inconsistent && <div className="ec-result" aria-live="polite">
         <p className="ec-config">{trustLabel[result.trust]} · {result.budget === 'budgeted' ? 'Budgeted' : 'Standard'} investigation</p>
         {result.status === 'certified' ? <Witness result={result} /> : <>
           <ErrorState title={failures[result.status]} detail={result.message} />

@@ -174,8 +174,72 @@ function exactHex(encoded: string): number {
   return match[1] ? -magnitude : magnitude
 }
 
-export function matchesCertificate(result: CertifiedInvestigation, session: SessionDetail): boolean {
-  const { binding, prediction, proof, evidence, execution } = result
+export interface EvidenceContext {
+  analysisId: string
+  sessionId: string
+  session: SessionDetail
+  physicalLines: number
+}
+
+// A column with n omitted occurrences contributes a factor n + 1. Check that
+// some partition could give this count, without reconstructing the actual box.
+// The 256-completion cap bounds factorization depth to eight.
+function possibleCompletions(omitted: number, count: number): boolean {
+  if (count > 256 || count < omitted + 1) return false
+  if (count === omitted + 1) return true
+  for (let width = 2; width * width <= count; width++) {
+    if (count % width === 0 && width <= omitted && possibleCompletions(omitted - (width - 1), count / width)) return true
+  }
+  return false
+}
+
+// Check the displayed summary against the HTTP planner's phase limits. Only the
+// backend has the complete postings and fitted scorer needed to verify a witness.
+function consistentWork(result: CertifiedInvestigation, lines: number, guards: number): boolean {
+  const { generation, replay, combined_logical_bytes, planning_ns, end_to_end_ns, fallback_reason } = result.execution
+  const { selected_records: selected, selected_bytes: bytes, omitted_records: omitted, mode } = result.evidence
+  const { completions } = result.proof
+  const size = result.binding.source_bytes
+  const span = 128 * 1024
+  const budgeted = result.budget === 'budgeted'
+  const hashBytes = result.trust === 'whole-source-hash' ? size : 0
+  const hashCalls = Math.ceil(hashBytes / span)
+
+  if (!possibleCompletions(omitted, completions)
+      || selected > (budgeted ? 16 : 65_536) || (mode !== 'full' && fallback_reason !== null)) return false
+  // Replay evaluates parity and exactly one box. Generation can try earlier boxes.
+  // With at most eight events the initial empty selection always fits the cap.
+  const initialRows = selected && result.evidence.eligible_records <= 8 ? result.evidence.eligible_records + 1 : 0
+  if (!generation || !replay || replay.proof_rows !== completions + 1
+      || generation.proof_rows < replay.proof_rows + initialRows || generation.proof_rows > 4096
+      || (selected === 0 && generation.proof_rows !== replay.proof_rows)
+      || combined_logical_bytes !== generation.logical_bytes + replay.logical_bytes
+      || planning_ns === null || end_to_end_ns === null || planning_ns > generation.elapsed_ns
+      || generation.elapsed_ns + replay.elapsed_ns > end_to_end_ns) return false
+
+  for (const phase of [generation, replay]) {
+    if (phase.hash_bytes !== hashBytes || phase.hash_calls !== hashCalls
+        || phase.logical_bytes > (budgeted ? 8192 : 4 * size + 256 * 1024)
+        || phase.read_calls > (budgeted ? 8 : 4 * lines + 256)) return false
+    // The mandatory hash never substitutes for the guarded evidence reads.
+    const raw = phase.logical_bytes - hashBytes
+    const calls = phase.read_calls - hashCalls
+    if (selected === 0) {
+      if (raw !== 0 || calls !== 0) return false
+    } else if (calls < 1 || raw < bytes + guards || raw < calls || raw > calls * Math.min(size, span)
+        || calls > selected + Math.floor((raw - 1) / span)) return false
+  }
+  // Fresh replay spans are ordered. Only a one-byte boundary guard can overlap
+  // a previous span. With all references visible the outer endpoints are known.
+  const first = result.evidence.references[0]
+  const last = result.evidence.references.at(-1)
+  const extent = first && last && !result.evidence.references_truncated
+    ? last.offset + last.length - Math.max(0, first.offset - 1) : size
+  return replay.logical_bytes - hashBytes <= extent + Math.max(0, replay.read_calls - hashCalls - 1)
+}
+
+function matchesCertificate(result: CertifiedInvestigation, session: SessionDetail, lines: number): boolean {
+  const { binding, prediction, proof, evidence } = result
   if (session.status !== 'scorable' || result.analysis_id !== session.analysis_id || result.session_id !== session.session_id
       || binding.source_sha256 !== session.source_sha256 || binding.source_bytes !== session.source_bytes
       || binding.bundle_id !== session.model.bundle_id || binding.feature_schema_id !== session.model.feature_schema_id
@@ -189,11 +253,12 @@ export function matchesCertificate(result: CertifiedInvestigation, session: Sess
   if (!Object.is(score, exactHex(prediction.score_hex)) || !Object.is(threshold, exactHex(prediction.threshold_hex))
       || !Object.is(low, exactHex(proof.score_interval_hex[0])) || !Object.is(high, exactHex(proof.score_interval_hex[1]))
       || !(logitLow <= logitHigh && low <= score && score <= high)
-      || !(prediction.label === 'anomalous' ? low >= threshold : high < threshold)
-      || !execution.generation || !execution.replay || proof.completions > 256) return false
+      || !(prediction.label === 'anomalous' ? low >= threshold : high < threshold)) return false
 
   const { mode, eligible_records: eligible, selected_records: selected, selected_bytes: bytes, references } = evidence
-  if (eligible < 1 || selected + evidence.omitted_records !== eligible || bytes > binding.source_bytes
+  if (eligible < 1 || eligible > lines || lines > 1_000_000 || binding.source_bytes > 100 * 1024 ** 2
+      || (selected === lines && bytes !== binding.source_bytes)
+      || selected + evidence.omitted_records !== eligible || bytes + lines - selected > binding.source_bytes
       || references.length !== Math.min(selected, 24) || evidence.references_truncated !== (selected > 24)) return false
   if (mode === 'full' ? selected !== eligible || proof.method !== 'singleton' || proof.completions !== 1 || low !== high
     : proof.method !== 'enumerated' || proof.completions < 2 || selected >= eligible
@@ -202,14 +267,30 @@ export function matchesCertificate(result: CertifiedInvestigation, session: Sess
   let previousLine = 0
   let previousEnd = 0
   let shownBytes = 0
+  let guards = 0
   for (const record of references) {
-    if (record.line <= previousLine || record.offset < previousEnd || record.length < 1 || record.column > 84
-        || record.offset + record.length > binding.source_bytes) return false
+    const skipped = record.line - previousLine - 1
+    const gap = record.offset - previousEnd
+    if (skipped < 0 || gap < skipped || (skipped === 0 && gap !== 0) || record.line > lines
+        || (record.line === lines && record.offset + record.length !== binding.source_bytes)
+        || record.length < 1 || record.column > 84
+        || record.offset + record.length + lines - record.line > binding.source_bytes) return false
+    if (gap > 0) guards++
     previousLine = record.line
     previousEnd = record.offset + record.length
     shownBytes += record.length
   }
-  return evidence.references_truncated ? shownBytes + selected - references.length <= bytes : shownBytes === bytes
+  const hidden = selected - references.length
+  const remaining = lines - previousLine
+  if (hidden > remaining || (hidden === 0 ? shownBytes !== bytes : shownBytes + hidden > bytes)
+      || bytes - shownBytes + remaining - hidden > binding.source_bytes - previousEnd) return false
+  return consistentWork(result, lines, guards)
+}
+
+export function matchesInvestigation(result: EvidenceCoreResponse, context: EvidenceContext, options: EvidenceCoreOptions) {
+  return result.analysis_id === context.analysisId && result.session_id === context.sessionId
+    && result.trust === options.trust && result.budget === options.budget
+    && (result.status !== 'certified' || matchesCertificate(result, context.session, context.physicalLines))
 }
 const errorEnvelope = shape({ error: shape({ code: string, message: string, details: listOf(shape({
   location: listOf((value) => string(value) || count(value)), code: string,
@@ -296,7 +377,8 @@ export const api = {
   }), { signal }),
   model: (signal?: AbortSignal) => request<ModelMetadata>('/model', model, { signal }),
   analysis: (analysisId: string, signal?: AbortSignal) =>
-    request<AnalysisSummary>(`/analyses/${encodeURIComponent(analysisId)}`, analysis, { signal }),
+    request<AnalysisSummary>(investigationPath(analysisId),
+      (value) => object(value) && value.analysis_id === analysisId && analysis(value), { signal }),
   list: (limit: number | null, cursor: number | null, signal?: AbortSignal) => {
     const params = new URLSearchParams()
     if (limit !== null) params.set('limit', String(limit))
@@ -314,23 +396,25 @@ export const api = {
   },
   sessions: (analysisId: string, filters: SessionFilters, page: string | null, signal?: AbortSignal) =>
     request<CursorPage<SessionSummary>>(withParams(`${investigationPath(analysisId)}/sessions`, { ...filters, cursor: page }),
-      shape({ items: listOf(shape(session)), next_cursor: cursor }), { signal }),
+      shape({ items: listOf(shape({ ...session, analysis_id: literal(analysisId) })), next_cursor: cursor }), { signal }),
   session: (analysisId: string, sessionId: string, page: string | null, signal?: AbortSignal) =>
     request<SessionDetail>(withParams(`${investigationPath(analysisId)}/sessions/${encodeURIComponent(sessionId)}`,
       { template_cursor: page }), (value) => object(value) && value.analysis_id === analysisId &&
         value.session_id === sessionId && sessionDetail(value), { signal }),
   logs: (analysisId: string, filters: EvidenceFilters, page: string | null, signal?: AbortSignal) =>
-    request<EvidencePage>(withParams(`${investigationPath(analysisId)}/logs`, { ...filters, cursor: page }), evidencePage, { signal }),
-  evidenceCore: async (session: SessionDetail, options: EvidenceCoreOptions) => {
-    const { analysis_id: analysisId, session_id: sessionId } = session
+    request<EvidencePage>(withParams(`${investigationPath(analysisId)}/logs`, { ...filters, cursor: page }),
+      (value) => object(value) && value.analysis_id === analysisId && evidencePage(value), { signal }),
+  evidenceCore: async (context: EvidenceContext, options: EvidenceCoreOptions) => {
+    const { analysisId, sessionId, session } = context
+    if (session.analysis_id !== analysisId || session.session_id !== sessionId) {
+      throw new ApiError('invalid_evidencecore_response', null)
+    }
     try {
       const result = await request<EvidenceCoreResponse>(
         `${investigationPath(analysisId)}/sessions/${encodeURIComponent(sessionId)}/evidencecore`,
         evidenceCore, { method: 'POST', body: JSON.stringify(options), headers: { 'Content-Type': 'application/json' } },
       )
-      if (result.analysis_id !== analysisId || result.session_id !== sessionId
-          || result.trust !== options.trust || result.budget !== options.budget
-          || (result.status === 'certified' && !matchesCertificate(result, session))) {
+      if (!matchesInvestigation(result, context, options)) {
         throw new ApiError('invalid_evidencecore_response', 200)
       }
       return result

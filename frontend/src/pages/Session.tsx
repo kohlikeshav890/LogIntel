@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { api, isBlockId } from '../api/client'
+import { api, ApiError, isAnalysisId, isBlockId, type EvidenceContext } from '../api/client'
 import type { SessionDetail } from '../api/investigationTypes'
 import type { AnalysisSummary } from '../api/types'
 import { CursorControls, ExactValue, Field, ObservedTime, PredictionPill, useResetPage } from '../components/Inspection'
@@ -68,15 +68,22 @@ function SessionCoverage({ session }: { session: SessionDetail }) {
   </section>
 }
 
-function SessionView({ analysis, block }: { analysis: AnalysisSummary; block: string }) {
+function SessionView({ analysis, id, block }: { analysis: AnalysisSummary; id: string; block: string }) {
   const [params] = useSearchParams()
   const cursor = params.get('template_cursor')
   const reset = useResetPage('template_cursor')
-  const id = analysis.analysis_id
   const query = useQuery({
     queryKey: ['session', id, block, cursor],
     queryFn: ({ signal }) => api.session(id, block, cursor, signal),
   })
+  const session = query.data
+  const lines = analysis.diagnostics?.physical_lines
+  // Check the current pair even on cache hits or after a background refetch.
+  const matches = session && analysis.analysis_id === id && session.analysis_id === id && session.session_id === block
+    && session.source_sha256 === analysis.source_sha256 && session.source_bytes === analysis.source_bytes
+    && session.model.bundle_id === analysis.model.bundle_id && session.model.feature_schema_id === analysis.model.feature_schema_id
+    && session.model.threshold === analysis.model.threshold && session.parser_version === analysis.parser_version
+    && session.normalization_version === analysis.normalization_version
   return <>
     <PageHeading title={block} description={analysis.display_filename} action={<div className="action-row">
       <Link className="button secondary" to={sessionPath(id)}>Session explorer</Link>
@@ -84,12 +91,15 @@ function SessionView({ analysis, block }: { analysis: AnalysisSummary; block: st
       <a className="button secondary" href="#evidencecore">EvidenceCore</a>
     </div>} />
     {query.isPending ? <div className="panel"><LoadState label="Loading session investigation…" /></div>
-      : query.isError ? <div className="panel"><InvestigationError error={query.error} title="Session unavailable" retry={() => void query.refetch()} reset={reset} /></div>
-      : <SessionOverview session={query.data} />}
+      : query.isError || !matches || !lines ? <div className="panel"><InvestigationError
+          error={query.error ?? new ApiError('unexpected_response', 200)} title="Session unavailable"
+          retry={() => void query.refetch()} reset={reset} /></div>
+      : <SessionOverview key={id + '/' + block} analysisId={id} sessionId={block} session={session} physicalLines={lines} />}
   </>
 }
 
-function SessionOverview({ session }: { session: SessionDetail }) {
+function SessionOverview(context: EvidenceContext) {
+  const { session } = context
   return <>
     <div className="summary-grid">
       <section className="panel">
@@ -105,7 +115,7 @@ function SessionOverview({ session }: { session: SessionDetail }) {
       </section>
       <SessionCoverage session={session} />
     </div>
-    <EvidenceCorePanel key={session.analysis_id + '/' + session.session_id} session={session} />
+    <EvidenceCorePanel {...context} />
     <section className="panel">
       <div className="panel-heading"><div><h2>Severity frequencies</h2><p>Severity counts across eligible events</p></div></div>
       <div className="inspect-body"><FrequencyList label="Severity frequency chart"
@@ -129,8 +139,9 @@ function SessionOverview({ session }: { session: SessionDetail }) {
 }
 
 export default function Session() {
-  const { sessionId } = useParams()
-  return <CompletedAnalysis>{(analysis) => isBlockId(sessionId) ? <SessionView analysis={analysis} block={sessionId} />
+  const { analysisId, sessionId } = useParams()
+  return <CompletedAnalysis>{(analysis) => isAnalysisId(analysisId) && isBlockId(sessionId)
+    ? <SessionView analysis={analysis} id={analysisId} block={sessionId} />
     : <div className="panel"><ErrorState title="Invalid block ID" detail="Use a block ID from the session explorer.">
       <Link className="text-link" to={sessionPath(analysis.analysis_id)}>Open session explorer</Link>
     </ErrorState></div>}</CompletedAnalysis>
